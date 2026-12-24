@@ -1,0 +1,57 @@
+# 构建 Mac 应用并挂到固定的 latest Release，供 install.sh 下载。
+name: build-mac
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'pets/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-mac
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest # Apple Silicon，只出 arm64
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: 打包
+        run: npx electron-builder --mac dir --arm64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: 临时签名并压缩
+        run: |
+          app="dist/mac-arm64/DesktopPets.app"
+          test -d "$app"
+          # 没有开发者证书：做本机临时签名，否则 Apple Silicon 会拒绝运行改动过的应用
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          # 必须用 ditto：普通 zip 会破坏 .app 的签名与资源
+          ditto -c -k --keepParent "$app" "$GITHUB_WORKSPACE/DesktopPets-mac-arm64.zip"
+          ls -lh "$GITHUB_WORKSPACE/DesktopPets-mac-arm64.zip"
+      - name: 发布到 latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          notes="自动构建：版本 $version，提交 ${GITHUB_SHA::7}。安装方法见仓库 README。"
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --notes "$notes"
+          else
+            gh release create latest --repo "$GITHUB_REPOSITORY" --title "DesktopPets 最新版" --notes "$notes" --target "$GITHUB_SHA"
+          fi
+          gh release upload latest "$GITHUB_WORKSPACE/DesktopPets-mac-arm64.zip" --repo "$GITHUB_REPOSITORY" --clobber

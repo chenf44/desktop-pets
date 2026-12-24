@@ -1,0 +1,14 @@
+{
+  "name": "团子",
+  "size": 360,
+  "body": { "left": 0.34, "right": 0.66, "top": 0.4, "bottom": 0.89 },
+  "animations": {
+    "idle": ["待机"],
+    "clicks": ["开心跳跃", "害羞"],
+    "drag": ["被抓起来"],
+    "impacts": ["撞晕了"],
+    "idleWeight": 60,
+    "categories": [{ "id": "小动作", "weight": 40, "actions": ["左右摇摆", "伸懒腰"] }],
+    "sleep": [{ "start": ["睡觉-开始"], "loop": ["睡觉-循环"], "end": ["睡觉-起来"] }]
+  }
+}

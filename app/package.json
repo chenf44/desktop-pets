@@ -1,0 +1,31 @@
+{
+  "name": "desktop-pets",
+  "productName": "DesktopPets",
+  "version": "0.1.0",
+  "description": "透明视频桌宠：猫、狗或任何你自己做的角色",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "pack:mac": "electron-builder --mac dir --arm64"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.chenf44.desktop-pets",
+    "productName": "DesktopPets",
+    "files": ["src/**/*", "package.json"],
+    "extraResources": [{ "from": "../pets", "to": "pets" }],
+    "directories": { "output": "dist" },
+    "mac": {
+      "target": "dir",
+      "identity": null,
+      "category": "public.app-category.entertainment",
+      "extendInfo": { "LSUIElement": true }
+    }
+  }
+}
