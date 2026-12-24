@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest # Apple Silicon，只出 arm64
+    runs-on: macos-15-intel # arm64 机器排队过久时用 Intel 机器交叉打包，产物仍是 arm64
     defaults:
       run:
         working-directory: app
