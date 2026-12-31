@@ -1,0 +1,15 @@
+{
+  "name": "小丑鱼",
+  "image": "swim.png",
+  "frames": 12,
+  "fps": 14,
+  "count": 2,
+  "size": 66,
+  "speed": 30,
+  "dash": 190,
+  "shy": 0.7,
+  "curious": 0.3,
+  "school": true,
+  "whenScared": "flee",
+  "home": { "x": 240, "y": 236, "range": 62 }
+}

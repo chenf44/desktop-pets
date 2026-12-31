@@ -15,7 +15,7 @@ window.ReefUI = (function () {
   const CARD_IDLE_SECONDS = 7; // 鼠标离开卡片这么久后自己收起
   const BOOK_IDLE_SECONDS = 25;
   const CARD_SIZE = { w: 212, h: 124 };
-  const BOOK_ROWS = 4; // 手帐里最多列这么多种居民，再多这一页就放不下了
+  const BOOK_ROWS = 4; // 手帐里居民最多占这么多行；种类多于它就排成两栏
 
   /** reef.js 提供：sea()、mirrored()、pet(creature)、feed(creature)、created()、awayMs() */
   let hooks = null;
@@ -81,15 +81,19 @@ window.ReefUI = (function () {
     const list = book.querySelector('.residents');
     list.textContent = '';
     const kinds = [...new Set(sea.creatures.map((creature) => creature.species))];
-    // 种类太多时，前几行照常列，最后一行写"还有几种"
-    const listed = kinds.length > BOOK_ROWS ? kinds.slice(0, BOOK_ROWS - 1) : kinds;
+    // 种类多了排成两栏（亲密度改写成"♥ 3"）；两栏也放不下时，最后一行写"还有几种"
+    const two = kinds.length > BOOK_ROWS;
+    const room = two ? BOOK_ROWS * 2 : BOOK_ROWS;
+    const listed = kinds.length > room ? kinds.slice(0, room - 2) : kinds;
+    list.classList.toggle('two', two);
     for (const species of listed) {
       const best = Math.max(...sea.creatures.filter((item) => item.species === species).map((item) => item.bond));
       const bond = hearts(best);
       const row = document.createElement('li');
       row.innerHTML = '<div class="stamp"><canvas width="48" height="48"></canvas></div><div class="who"></div><div class="hearts"></div>';
       row.querySelector('.who').textContent = species.count > 1 ? `${species.name} ×${species.count}` : species.name;
-      row.querySelector('.hearts').innerHTML = bond.html;
+      if (two) row.querySelector('.hearts').textContent = `♥ ${bondLevel(best)}`;
+      else row.querySelector('.hearts').innerHTML = bond.html;
       drawPortrait(row.querySelector('canvas'), species);
       list.appendChild(row);
     }
@@ -167,8 +171,15 @@ window.ReefUI = (function () {
     });
   }
 
+  /** 收起所有纸片（窗口调到太小时用）。 */
+  function hide() {
+    closeCard();
+    book.hidden = true;
+    tab.classList.remove('open');
+  }
+
   /** 这个元素属于哪张纸片（卡片、手帐或纸签）；不属于任何一张则为 null。 */
   const panelOf = (element) => (element && element.closest ? element.closest('.ui') : null);
 
-  return { init, reset, tick, openCard, closeCard, toggleBook, panelOf, scale: (k) => root.style.setProperty('--k', String(k)) };
+  return { init, reset, hide, tick, openCard, closeCard, toggleBook, panelOf, scale: (k) => root.style.setProperty('--k', String(k)) };
 })();

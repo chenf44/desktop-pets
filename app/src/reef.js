@@ -10,10 +10,13 @@ const { pathToFileURL } = require('node:url');
 const { WORLD } = require('./core/sea.js');
 
 const SCALES = [
+  { label: '迷你', value: 0.6 },
   { label: '小', value: 0.8 },
   { label: '中', value: 1 },
   { label: '大', value: 1.3 },
 ];
+/** 小于这个大小时纸片上的字看不清：不弹卡片、不开手帐，只当一片安静的小海。渲染端用同一个数。 */
+const UI_MIN_SCALE = 0.75;
 const CORNERS = [
   { label: '右下角', value: 'right' },
   { label: '左下角', value: 'left' },
@@ -152,7 +155,9 @@ class Reef {
     if (info && typeof info.name === 'string') template.push({ label: info.name, enabled: false }, { type: 'separator' });
     template.push(
       { label: '投一把饵', click: () => this.command('feed') },
-      { label: '打开手帐', click: () => this.command('book') },
+      this.settings.scale >= UI_MIN_SCALE
+        ? { label: '打开手帐', click: () => this.command('book') }
+        : { label: '打开手帐（“迷你”大小下不可用）', enabled: false },
       { type: 'separator' },
       {
         label: '居民',

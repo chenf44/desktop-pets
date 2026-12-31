@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-生成「一片海」的内置素材：四种海洋生物的游动序列帧，以及礁石布景和海星。
+生成「一片海」的内置素材：六种海洋生物的游动序列帧，以及礁石布景和海星。
 
 全部用 Blender（bpy）程序建模并渲染，不依赖任何外部图片：
   - 身体是沿脊线排布椭圆截面得到的曲面，花纹在 (脊线位置, 截面角度) 空间里用 numpy 画成贴图；
@@ -10,7 +10,7 @@
 用法：
     pip install bpy numpy pillow
     python3 tools/make_sea_assets.py            # 全部
-    python3 tools/make_sea_assets.py orca       # 只做某一项：orca / puffer / butterfly / chromis / decor / starfish
+    python3 tools/make_sea_assets.py orca       # 只做某一项：orca / puffer / butterfly / chromis / clownfish / manta / decor / starfish
     python3 tools/make_sea_assets.py --draft    # 低采样快速预览（每种只出 1 帧到 /tmp/sea_draft）
 """
 import math
@@ -159,6 +159,8 @@ def new_scene(res_x, res_y, ortho_scale, yaw=CAM_YAW, pitch=CAM_PITCH, target=(0
     cam_obj = bpy.data.objects.new('cam', cam)
     direction = Vector((math.sin(yaw) * math.cos(pitch), -math.cos(yaw) * math.cos(pitch), math.sin(pitch)))
     cam_obj.location = Vector(target) + direction * 20
+    global CAM_DIR
+    CAM_DIR = direction.copy()
     cam_obj.rotation_euler = direction.to_track_quat('Z', 'Y').to_euler()
     scene.collection.objects.link(cam_obj)
     scene.camera = cam_obj
@@ -460,7 +462,7 @@ def tube(points, radius, segments=8):
             a = tangent.cross(Vector((0, 1, 0)))
         a.normalize()
         b = tangent.cross(a)
-        r = radius * (0.35 + 0.65 * math.sin(math.pi * i / (n - 1)) ** 0.6)
+        r = radius * (0.35 + 0.65 * max(0.0, math.sin(math.pi * i / (n - 1))) ** 0.6)
         for j in range(segments):
             ang = 2 * math.pi * j / segments
             verts.append(p + (a * math.cos(ang) + b * math.sin(ang)) * r)
@@ -477,10 +479,11 @@ def tube(points, radius, segments=8):
 class Creature:
     """一只生物的全部部件，以及让它们一起游动的行波。"""
 
-    def __init__(self, profile, axis, amplitude, wave=1.15, power=1.7):
+    def __init__(self, profile, axis, amplitude, wave=1.15, power=1.7, flap=None):
         self.profile = profile
         self.axis = axis  # 'y' = 鱼的左右摆尾；'z' = 虎鲸的上下摆尾
         self.amplitude, self.wave, self.power = amplitude, wave, power
+        self.flap = flap  # 可选：flap(静止坐标 (N,3), 相位) -> 每个顶点的上下位移；给了就不用行波（蝠鲼扇翅膀）
         self.parts = []  # (obj, rest(N,3), rigid_s 或 None, hinge 或 None)
         self.mats = {}
 
@@ -505,8 +508,12 @@ class Creature:
                 rel = co - np.array(origin)
                 c, sn = math.cos(angle), math.sin(angle)
                 co = np.array(origin) + rel * c + np.cross(k, rel) * sn + np.outer(rel @ k, k) * (1 - c)
-            s = self.profile.s_of(rest[:, 0]) if rigid_s is None else rigid_s
-            co[:, 1 if self.axis == 'y' else 2] += self.offset(s, phase)
+            if self.flap is not None:
+                ref = rest if rigid_s is None else np.repeat(rest.mean(axis=0, keepdims=True), len(rest), axis=0)
+                co[:, 2] += self.flap(ref, phase)
+            else:
+                s = self.profile.s_of(rest[:, 0]) if rigid_s is None else rigid_s
+                co[:, 1 if self.axis == 'y' else 2] += self.offset(s, phase)
             obj.data.vertices.foreach_set('co', co.ravel())
             obj.data.update()
 
@@ -825,6 +832,148 @@ def make_chromis():
 
 
 # ----------------------------------------------------------------------------
+# 小丑鱼（一对，守着海葵）
+# ----------------------------------------------------------------------------
+def make_clown():
+    new_scene(320, 320, 2.0, target=(-0.12, 0, 0), studio=True)
+    prof = Profile(length=1.3, width=0.2, top=0.36, bottom=0.36, peak=0.42, front=0.6, back=0.85, peduncle=0.24, boxy=2.0)
+    orange, white, black = rgb(1.0, 0.42, 0.03), rgb(1.0, 0.99, 0.96), rgb(0.05, 0.05, 0.08)
+
+    def paint(X, Y, Z, S, TH):
+        colour = np.broadcast_to(orange, X.shape + (3,)).copy()
+        colour = mix(colour, rgb(0.93, 0.27, 0.02), sstep(0.08, 0.36, Z) * 0.6)  # 背部偏红
+        colour = mix(colour, rgb(1.0, 0.62, 0.2), sstep(-0.05, -0.34, Z) * 0.6)  # 肚子偏浅
+        # 三道白带，各镶一圈黑边：头后一道弧形的，身体中间一道往前鼓的，尾柄前一道
+        bands = (
+            (S - (0.275 + 0.045 * np.cos(Z * 6.5)), 0.036),
+            (S - (0.575 - 0.06 * np.exp(-((Z / 0.17) ** 2))), 0.048),
+            (S - 0.865, 0.028),
+        )
+        for offset, half in bands:
+            d = np.abs(offset)
+            colour = mix(colour, black, 1 - sstep(half + 0.006, half + 0.02, d))
+            colour = mix(colour, white, 1 - sstep(half - 0.006, half + 0.004, d))
+        cheek_x = float(prof.x_of(0.17))
+        colour = mix(colour, rgb(1.0, 0.66, 0.5), blob(X, Z, cheek_x, -0.15, 0.07, 0.05, feather=0.7) * 0.8)
+        return colour
+
+    skin = principled('clown_skin', image=body_texture('clown_tex', prof, paint), roughness=0.28, coat=0.55, rim=0.12, subsurface=0.12)
+    fin_mat = fin_material('clown_fin', (1.0, 0.5, 0.06), (0.9, 0.28, 0.02), (0.05, 0.05, 0.08), rays=9, tip_alpha=0.8)
+    fish = Creature(prof, axis='y', amplitude=0.2, wave=1.1, power=1.8)
+    fish.add(build_body('body', prof, skin, rings=96, around=64))
+    tail_x = float(prof.x_of(1)) + 0.05
+    tail = [(0.08, 0), (0.0, 0.1), (-0.18, 0.23), (-0.3, 0.2), (-0.34, 0), (-0.3, -0.2), (-0.18, -0.23), (0.0, -0.1)]
+    fish.add(build_fin('tail', fin_points(tail, origin=(tail_x, 0, 0), pivot=(0.1, 0)), fin_mat, 0.03))
+    mid = float(prof.x_of(0.56))
+    fish.add(build_fin('dorsal', fin_points(ridge_outline(prof, 0.28, 0.84, 0.14, 'top'), pivot=(mid, -1.0), rounds=1), fin_mat, 0.03))
+    mid = float(prof.x_of(0.7))
+    fish.add(build_fin('anal', fin_points(ridge_outline(prof, 0.56, 0.84, 0.12, 'bottom'), pivot=(mid, 1.0), rounds=1), fin_mat, 0.03))
+    fan = [(0.02, 0.0), (-0.04, 0.08), (-0.16, 0.1), (-0.22, 0.0), (-0.16, -0.1), (-0.04, -0.08)]
+    for side in (1, -1):
+        x, y, z = (float(v) for v in prof.point(0.4, math.radians(-24)))
+        origin = (x, y, z)
+        pts = fin_points(fan, origin=origin, yaw=math.radians(-50), mirror_y=side < 0, pivot=(0.05, 0))
+        hinge = ((origin[0], origin[1] * side, origin[2]), (0, 0, 1), math.radians(22) * side, 2, 0.4)
+        fish.add(build_fin(f'pectoral_{side}', pts, fin_mat, 0.025), hinge=hinge)
+    fish.smile(0.03, 0.12, -0.075, 0.045, 0.01, principled('clown_mouth', (0.35, 0.1, 0.02), roughness=0.5, coat=0))
+    fish.eye(s=0.17, theta=math.radians(164), radius=0.13, sink=0.5, pupil=0.72, iris=(0.42, 0.2, 0.06), ring=(0.07, 0.05, 0.05))
+    render_frames(fish, os.path.join(SEA_DIR, 'clownfish', 'swim.png'), 12, 'clownfish')
+
+
+# ----------------------------------------------------------------------------
+# 小蝠鲼
+# ----------------------------------------------------------------------------
+class WingProfile(Profile):
+    """
+    扁平的菱形身体（蝠鲼）：沿脊线的每个截面是一枚很扁的透镜，宽度是翼展；身体中线另外鼓起一道脊。
+    span：半翼展；head：头部的半宽；thick：翼的半厚；ridge：中线鼓起的高度。
+    """
+
+    def __init__(self, length, span, head, thick, ridge, peak=0.42):
+        super().__init__(length, span, thick, thick, peak=peak)
+        self.span, self.head, self.thick, self.ridge = span, head, thick, ridge
+
+    def half_span(self, s):
+        s = np.asarray(s, dtype=np.float64)
+        lead = self.head + (self.span - self.head) * np.sin(0.5 * np.pi * np.clip(s / self.peak, 0, 1)) ** 1.15
+        trail = self.span * np.cos(0.5 * np.pi * np.clip((s - self.peak) / (1 - self.peak), 0, 1)) ** 1.7 + 0.05
+        width = np.where(s < self.peak, lead, trail)
+        width = width * np.sin(0.5 * np.pi * np.clip(s / 0.05, 0, 1)) ** 0.6  # 头前缘收拢
+        back = np.sqrt(np.clip(1 - ((s - 0.95) / 0.05) ** 2, 0, 1))
+        return np.where(s > 0.95, width * back, width)
+
+    @staticmethod
+    def spread(theta):
+        """截面上的点往身体中线挤一挤：中间的脊需要更多顶点，翼尖用不着。"""
+        return theta + 0.3 * np.sin(2 * theta)
+
+    def point(self, s, theta):
+        s = np.asarray(s, dtype=np.float64)
+        th = self.spread(np.asarray(theta, dtype=np.float64))
+        c, sn = np.cos(th), np.sin(th)
+        y = self.half_span(s) * c
+        body = np.sin(np.pi * np.clip(s, 0, 1) ** 0.75) ** 0.6
+        core = np.exp(-((y / 0.26) ** 2)) * np.sin(np.pi * np.clip(s, 0, 1) ** 0.7) ** 0.8
+        bulge = self.ridge * core * np.abs(sn) ** 0.6
+        z = self.thick * body * sn + np.where(sn >= 0, bulge, -0.4 * bulge)
+        return self.x_of(s) + 0 * th, y, z
+
+
+def make_manta():
+    new_scene(520, 520, 2.55, yaw=math.radians(32), pitch=math.radians(34), target=(-0.26, 0, 0.02), studio=True)
+    prof = WingProfile(length=1.5, span=1.0, head=0.3, thick=0.11, ridge=0.14)
+    slate, deep, white = rgb(0.13, 0.24, 0.52), rgb(0.05, 0.09, 0.28), rgb(0.98, 0.99, 1.0)
+    pale, pink = rgb(0.8, 0.9, 1.0), rgb(1.0, 0.56, 0.68)
+
+    def paint(X, Y, Z, S, TH):
+        top = sstep(-0.3, 0.3, np.sin(WingProfile.spread(TH)))
+        reach = np.abs(Y) / prof.span
+        back = mix(np.broadcast_to(slate, X.shape + (3,)).copy(), deep, sstep(0.25, 1.0, reach) * 0.85)  # 越靠翼尖越深
+        back = mix(back, rgb(0.2, 0.36, 0.7), np.exp(-((Y / 0.2) ** 2)) * 0.5)  # 中线的脊偏亮
+        # 肩上一对浅色的斜斑
+        for side in (1, -1):
+            back = mix(back, pale, blob(X, Y * side, 0.2, 0.33, 0.2, 0.075, rot=0.75) * 0.85)
+        back = mix(back, pink, blob(X, np.abs(Y), 0.5, 0.3, 0.07, 0.05, feather=0.7) * 0.75)  # 腮红
+        belly = mix(np.broadcast_to(white, X.shape + (3,)).copy(), rgb(0.74, 0.82, 0.94), sstep(0.5, 1.0, reach) * 0.6)
+        return mix(belly, back, top)
+
+    skin = principled('manta_skin', image=body_texture('manta_tex', prof, paint), roughness=0.36, coat=0.3, rim=0.2, subsurface=0.08)
+    dark = principled('manta_fin', (0.08, 0.15, 0.4), roughness=0.36, coat=0.3, rim=0.2)
+
+    def flap(rest, phase):
+        reach = np.abs(rest[:, 1]) / prof.span
+        lift = 0.3 * reach ** 1.5 * np.sin(phase - 1.3 * reach) - 0.045 * (1 - reach) * np.sin(phase)  # 翼尖扇得大，身体反向微微起伏
+        behind = np.clip(-0.74 - rest[:, 0], 0, None)  # 尾巴：越往后摆得越大
+        return lift + 0.07 * behind * np.sin(phase - 3.0 * behind)
+
+    manta = Creature(prof, axis='z', amplitude=0, flap=flap)
+    manta.add(build_body('body', prof, skin, rings=96, around=96))
+
+    tail_pts = [Vector((-0.72 - 0.85 * t, 0, 0.0 - 0.03 * t)) for t in np.linspace(0, 1, 14)]
+    verts, faces = tube(tail_pts, 0.022)
+    manta.add(add_mesh('tail', verts, faces, dark))
+
+    # 头前的一对头鳍
+    horn = [(-0.04, 0.05), (0.12, 0.05), (0.24, 0.0), (0.26, -0.07), (0.16, -0.12), (0.02, -0.08), (-0.05, -0.02)]
+    front = float(prof.x_of(0.03))
+    for side in (1, -1):
+        pts = fin_points(horn, origin=(front, 0.2, -0.02), yaw=math.radians(14), mirror_y=side < 0)
+        manta.add(build_fin(f'horn_{side}', pts, dark, 0.05))
+
+    # 嘴：头前缘上一道弧线
+    mouth = []
+    for i in range(13):
+        theta = math.radians(40 + 100 * i / 12)
+        x, y, z = (float(v) for v in prof.point(0.018, theta))
+        mouth.append(Vector((x + 0.006, y, z + 0.004)))
+    verts, faces = tube(mouth, 0.012)
+    manta.add(add_mesh('mouth', verts, faces, principled('manta_mouth', (0.04, 0.06, 0.16), roughness=0.5, coat=0)))
+
+    manta.eye(s=0.085, theta=math.radians(168), radius=0.11, sink=0.4, pupil=0.74, look=(0.45, 0, 0.5), iris=(0.2, 0.5, 0.9))
+    render_frames(manta, os.path.join(SEA_DIR, 'manta', 'swim.png'), 12, 'manta')
+
+
+# ----------------------------------------------------------------------------
 # 布景：沙地、礁石、珊瑚；海星单独一张
 # ----------------------------------------------------------------------------
 def fbm(p, octaves=4):
@@ -1009,6 +1158,8 @@ JOBS = {
     'puffer': [lambda: make_puffer(False), lambda: make_puffer(True)],
     'butterfly': [make_butterfly],
     'chromis': [make_chromis],
+    'clownfish': [make_clown],
+    'manta': [make_manta],
     'decor': [make_decor],
     'starfish': [make_starfish],
 }

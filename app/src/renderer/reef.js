@@ -11,6 +11,7 @@ const ctx = canvas.getContext('2d');
 const FRAME_GAP_MS = 30; // 约 30 帧/秒：桌面摆件不需要更高，省电
 const STARFISH = { x: WORLD.w - 66, y: WORLD.h - 30, size: 50 }; // 沙地上的海星：点它喂食，右键是菜单
 const HINT_SECONDS = 9;
+const UI_MIN_SCALE = 0.75; // 窗口小于这个比例时纸片上的字看不清：不弹卡片、不开手帐（与主进程的菜单一致）
 /** 海草丛。tone：green 绿、teal 远处的青、rose 偏粉的红藻。 */
 const WEEDS = [
   { x: 70, y: 6, blades: 3, height: 46, front: false, tone: 'teal' },
@@ -178,12 +179,17 @@ function buildCaustics() {
   return layer;
 }
 
+/** 现在的大小下纸质界面用不用得上。 */
+const paperOn = () => window.innerWidth / WORLD.w >= UI_MIN_SCALE;
+
 function resize() {
   const ratio = window.devicePixelRatio || 1;
   canvas.width = Math.max(1, Math.round(window.innerWidth * ratio));
   canvas.height = Math.max(1, Math.round(window.innerHeight * ratio));
   pixel = canvas.width / WORLD.w;
   window.ReefUI.scale(window.innerWidth / WORLD.w);
+  if (!paperOn()) window.ReefUI.hide();
+  document.getElementById('ui').hidden = !paperOn();
   mask = mask || buildMask();
   rays = rays || buildRays();
   caustics = caustics || buildCaustics();
@@ -533,7 +539,7 @@ function drawHint() {
   upright(STARFISH.x - 4, STARFISH.y - 44, () => {
     ctx.globalAlpha = fade;
     ctx.font = '600 12px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-    const text = '点居民看卡片 · 点海星喂食';
+    const text = paperOn() ? '点居民看卡片 · 点海星喂食' : '点海星喂食 · 右键有菜单';
     const width = ctx.measureText(text).width + 18;
     const left = mirrored ? -22 : -width + 26; // 气泡朝屏幕里侧展开：海在左下角时向右，在右下角时向左
     ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
@@ -663,7 +669,7 @@ function clickAt(point) {
     feed();
   } else {
     sea.poke(target.creature.id);
-    window.ReefUI.openCard(target.creature);
+    if (paperOn()) window.ReefUI.openCard(target.creature);
   }
 }
 
@@ -731,7 +737,7 @@ window.reef.onInit(async (data) => {
 
 window.reef.onCommand((command) => {
   if (command.type === 'feed') feed();
-  else if (command.type === 'book' && sea) window.ReefUI.toggleBook(true);
+  else if (command.type === 'book' && sea && paperOn()) window.ReefUI.toggleBook(true);
 });
 
 window.ReefUI.init({

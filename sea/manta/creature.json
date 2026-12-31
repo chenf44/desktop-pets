@@ -1,0 +1,13 @@
+{
+  "name": "小蝠鲼",
+  "image": "swim.png",
+  "frames": 12,
+  "fps": 8,
+  "count": 1,
+  "size": 164,
+  "speed": 20,
+  "dash": 95,
+  "shy": 0.15,
+  "curious": 0.6,
+  "whenScared": "flee"
+}

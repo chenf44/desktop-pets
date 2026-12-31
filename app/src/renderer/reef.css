@@ -45,6 +45,7 @@ body.over-target {
   pointer-events: auto;
 }
 
+#ui[hidden],
 #ui [hidden] {
   display: none;
 }
@@ -338,6 +339,17 @@ h3 {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 种类多时排成两栏 */
+#book ul.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 14px;
+}
+
+#book ul.two li.more {
+  grid-column: 1 / -1;
 }
 
 #book li.more {

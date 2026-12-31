@@ -19,7 +19,7 @@ function seeded(seed) {
 
 const species = (over = {}) => ({
   id: 'fish', name: '鱼', frames: 12, fps: 12, count: 1, size: 62,
-  speed: 30, dash: 180, shy: 0.6, curious: 0, school: false, whenScared: 'flee',
+  speed: 30, dash: 180, shy: 0.6, curious: 0, school: false, whenScared: 'flee', home: null,
   ...over,
 });
 const run = (sea, seconds, each) => {
@@ -235,6 +235,21 @@ test('投下的饵落在居民够得着的地方，不会落进淡得看不清�
   for (const pellet of sea.food) assert.ok(waterDepth(pellet.x, pellet.y + 14) <= SWIM_LIMIT, `x=${pellet.x.toFixed(0)} 处落得太靠外`);
 });
 
+test('恋家的种类大多待在家附近，没有家的满海巡游', () => {
+  const home = { x: 240, y: 236, range: 62 };
+  const sea = new Sea([species({ id: 'homebody', count: 2, school: true, home }), species({ id: 'rover' })], seeded(23));
+  const far = { homebody: 0, rover: 0 };
+  let samples = 0;
+  run(sea, 180, () => {
+    samples += 1;
+    for (const c of sea.creatures) {
+      if (Math.hypot(c.x - home.x, c.y - home.y) > 130) far[c.species.id] += c.species.id === 'homebody' ? 0.5 : 1;
+    }
+  });
+  assert.ok(far.homebody / samples < 0.2, `恋家的离家太久：${((far.homebody / samples) * 100).toFixed(0)}% 的时间在外面`);
+  assert.ok(far.rover / samples > 0.3, `没有家的应该到处游：只有 ${((far.rover / samples) * 100).toFixed(0)}% 的时间离得远`);
+});
+
 test('生物包：缺图不可用；puff 没有鼓起图时退回 flee；数值被夹到合理范围', () => {
   assert.equal(normalizeCreature('x', '/x', { image: 'a.png' }, new Set(['b.png'])).species, null);
   const { species: fish, warnings } = normalizeCreature('x', '/x', { image: 'a.png', whenScared: 'puff', count: 99, size: 5, shy: 3 }, new Set(['a.png']));
@@ -243,13 +258,18 @@ test('生物包：缺图不可用；puff 没有鼓起图时退回 flee；数值�
   assert.equal(fish.size, 30);
   assert.equal(fish.shy, 1);
   assert.equal(fish.frames, 1, '只给一张图时按单帧处理，由程序让它摆尾');
+  assert.equal(fish.home, null);
+  const homed = normalizeCreature('x', '/x', { image: 'a.png', home: { x: 9999, y: 100 } }, new Set(['a.png'])).species;
+  assert.deepEqual(homed.home, { x: 560, y: 100, range: 60 }, '家的位置被夹进海域里，范围有默认值');
+  assert.ok(normalizeCreature('x', '/x', { image: 'a.png', home: 'reef' }, new Set(['a.png'])).warnings.length >= 1);
   assert.ok(warnings.length >= 1);
 });
 
-test('内置的四种海洋生物完整可用', () => {
+test('内置的六种海洋生物完整可用', () => {
   const { species: all, problems } = scanCreatures([path.join(__dirname, '..', '..', 'sea')]);
   assert.deepEqual(problems, []);
-  assert.deepEqual([...all.keys()].sort(), ['butterfly', 'chromis', 'orca', 'puffer']);
+  assert.deepEqual([...all.keys()].sort(), ['butterfly', 'chromis', 'clownfish', 'manta', 'orca', 'puffer']);
+  assert.ok(all.get('clownfish').home, '小丑鱼有家（海葵旁边）');
   assert.equal(all.get('puffer').whenScared, 'puff');
   assert.equal(all.get('butterfly').count, 3);
 });

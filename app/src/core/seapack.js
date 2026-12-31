@@ -7,6 +7,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { WORLD } = require('./sea.js');
 
 const DEFAULTS = Object.freeze({
   count: 1,
@@ -46,6 +47,13 @@ function normalizeCreature(id, dir, raw, files) {
     warnings.push('whenScared 为 puff 但没有可用的 puffedImage，改为 flee');
     whenScared = 'flee';
   }
+  // 家：恋家的种类大多待在这一带（海域坐标，整片海是 560×360，原点在左上）
+  let home = null;
+  if (src.home && typeof src.home === 'object' && Number.isFinite(src.home.x) && Number.isFinite(src.home.y)) {
+    home = { x: num(src.home.x, 0, 0, WORLD.w), y: num(src.home.y, 0, 0, WORLD.h), range: num(src.home.range, 60, 20, 200) };
+  } else if (src.home !== undefined) {
+    warnings.push('home 需要写成 { "x": 数字, "y": 数字, "range": 数字 }，已忽略');
+  }
   const frames = Math.round(num(src.frames, DEFAULTS.frames, 1, 64));
   return {
     warnings,
@@ -66,6 +74,7 @@ function normalizeCreature(id, dir, raw, files) {
       curious: num(src.curious, DEFAULTS.curious, 0, 1),
       school: src.school === true,
       whenScared,
+      home,
     },
   };
 }

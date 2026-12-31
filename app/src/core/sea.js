@@ -89,7 +89,7 @@
       this.stats = { fed: 0, petted: 0 };
       this.nextFoodId = 1;
       for (const species of speciesList) {
-        if (species.school && species.count > 1) this.schools.set(species.id, { target: this.randomSpot(species.size), timer: 0 });
+        if (species.school && species.count > 1) this.schools.set(species.id, { target: this.randomSpot(species.size, null, species.home), timer: 0 });
         for (let i = 0; i < species.count; i += 1) this.spawn(species, i);
       }
     }
@@ -98,14 +98,24 @@
       return min + (max - min) * this.rng();
     }
 
-    /** 活动范围内随机一点；near 给了就优先选水平方向离它有段距离的，游起来像在巡游。 */
-    randomSpot(size, near = null) {
+    /**
+     * 活动范围内随机一点；near 给了就优先选水平方向离它有段距离的，游起来像在巡游。
+     * home 给了（恋家的种类，比如守着海葵的小丑鱼）就大多选在家附近，偶尔才出趟远门。
+     */
+    randomSpot(size, near = null, home = null) {
       const margin = size * 0.35;
+      const fits = (x, y) => y <= floorY(x) - margin - 6 && y >= margin + 10 && x <= WORLD.w - margin - 6 && waterDepth(x, y) <= SWIM_LIMIT - 0.06;
+      if (home && this.rng() < 0.85) {
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          const x = home.x + this.rand(-home.range, home.range);
+          const y = home.y + this.rand(-home.range * 0.6, home.range * 0.4);
+          if (fits(x, y)) return { x, y };
+        }
+      }
       for (let attempt = 0; attempt < 40; attempt += 1) {
         const x = this.rand(WORLD.w * 0.1, WORLD.w - margin - 6);
         const y = near ? clamp(near.y + this.rand(-80, 80), 30, WORLD.h) : this.rand(30, WORLD.h);
-        if (y > floorY(x) - margin - 6 || y < margin + 10) continue;
-        if (waterDepth(x, y) > SWIM_LIMIT - 0.06) continue;
+        if (!fits(x, y)) continue;
         if (near && Math.abs(x - near.x) < 70 && attempt < 20) continue;
         return { x, y };
       }
@@ -119,7 +129,7 @@
       let best = null;
       let bestRoom = -1;
       for (let attempt = 0; attempt < 12; attempt += 1) {
-        const spot = this.randomSpot(species.size);
+        const spot = this.randomSpot(species.size, null, species.home);
         const room = this.creatures.reduce((min, other) => Math.min(min, Math.hypot(other.x - spot.x, other.y - spot.y)), Infinity);
         if (room > bestRoom) {
           best = spot;
@@ -157,7 +167,7 @@
         happy: 0,
         full: 0,
         scare: { x: 0, y: 0 },
-        target: this.randomSpot(species.size, spot),
+        target: this.randomSpot(species.size, spot, species.home),
         pause: this.rand(0, 2),
         offset: { x: this.rand(-34, 34), y: this.rand(-24, 24) }, // 在鱼群里的站位
         emote: null,
@@ -315,7 +325,7 @@
         const cx = members.reduce((sum, creature) => sum + creature.x, 0) / members.length;
         const cy = members.reduce((sum, creature) => sum + creature.y, 0) / members.length;
         if (school.timer <= 0 || Math.hypot(school.target.x - cx, school.target.y - cy) < 26) {
-          school.target = this.randomSpot(members[0].size + 60, { x: cx, y: cy });
+          school.target = this.randomSpot(members[0].size + 60, { x: cx, y: cy }, members[0].species.home);
           school.timer = this.rand(5, 11);
         }
       }
@@ -381,7 +391,7 @@
       }
       const want = seek(creature.target.x, creature.target.y, temper.speed, 60);
       if (want.dist < 16) {
-        creature.target = this.randomSpot(creature.size, creature);
+        creature.target = this.randomSpot(creature.size, creature, creature.species.home);
         creature.pause = this.rand(0.4, 2.6);
       }
       return want;
