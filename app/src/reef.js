@@ -8,12 +8,18 @@ const { app, BrowserWindow, Menu, ipcMain, screen, shell } = require('electron')
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { WORLD } = require('./core/sea.js');
+const { lookOf } = require('./core/seapack.js');
 
 const SCALES = [
   { label: '迷你', value: 0.6 },
   { label: '小', value: 0.8 },
   { label: '中', value: 1 },
   { label: '大', value: 1.3 },
+];
+/** 居民的长相。cute 是每种生物默认的那套图；其余的名字对应生物包里 looks 下的同名一套。 */
+const LOOKS = [
+  { label: '软萌（大眼睛）', value: 'cute' },
+  { label: '自然（更像真鱼）', value: 'natural' },
 ];
 /** 小于这个大小时纸片上的字看不清：不弹卡片、不开手帐，只当一片安静的小海。渲染端用同一个数。 */
 const UI_MIN_SCALE = 0.75;
@@ -36,6 +42,7 @@ function normalizeSettings(saved) {
   return {
     scale: SCALES.some((item) => item.value === src.scale) ? src.scale : 1,
     corner: src.corner === 'left' ? 'left' : 'right',
+    look: LOOKS.some((item) => item.value === src.look) ? src.look : 'cute',
     hidden: Array.isArray(src.hidden) ? src.hidden.filter((id) => typeof id === 'string') : [],
     stats: {
       created: typeof stats.created === 'string' ? stats.created : new Date().toISOString(), // 建礁日：以后算"第几天"用
@@ -117,11 +124,10 @@ class Reef {
       corner: this.settings.corner,
       stats: this.settings.stats,
       awayMs: this.awayMs,
-      species: this.residents().map((item) => ({
-        ...item,
-        imageUrl: url(item, item.image),
-        puffedUrl: item.puffedImage ? url(item, item.puffedImage) : null,
-      })),
+      species: this.residents().map((item) => {
+        const look = lookOf(item, this.settings.look);
+        return { ...item, imageUrl: url(item, look.image), puffedUrl: look.puffedImage ? url(item, look.puffedImage) : null };
+      }),
     });
   }
 
@@ -167,6 +173,19 @@ class Reef {
           checked: residents.has(item.id),
           enabled: !(residents.has(item.id) && residents.size === 1), // 海里至少留一种
           click: () => this.toggleSpecies(item.id),
+        })),
+      },
+      {
+        label: '风格',
+        submenu: LOOKS.map((item) => ({
+          label: item.label,
+          type: 'radio',
+          checked: this.settings.look === item.value,
+          click: () => {
+            this.settings.look = item.value;
+            this.hooks.save();
+            this.sendInit();
+          },
         })),
       },
       {

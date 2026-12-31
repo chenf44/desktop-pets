@@ -9,5 +9,10 @@
   "dash": 120,
   "shy": 0.2,
   "curious": 0.95,
-  "whenScared": "flee"
+  "whenScared": "flee",
+  "looks": {
+    "natural": {
+      "image": "swim-natural.png"
+    }
+  }
 }

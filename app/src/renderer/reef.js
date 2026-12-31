@@ -57,6 +57,7 @@ let overUi = null; // 鼠标正指着的纸片（卡片、手帐或纸签）
 let lastClient = null; // 鼠标最后的窗口坐标；不在窗口里时为 null
 let interactive = false;
 let createdAt = '';
+let castNow = ''; // 现在海里住着谁（种类和数量），用来判断一次设置变化是不是只换了长相
 let awayMs = null;
 let starPulse = 0;
 let bubbleTimer = 1;
@@ -717,6 +718,20 @@ window.reef.onInit(async (data) => {
     if (mine !== generation) return; // 已被更新的设置覆盖
     reefImage = reef;
     starImage = star;
+    const cast = species.map((item) => `${item.id}×${item.count}`).join(',');
+    if (sea && cast === castNow && mirrored === (data.corner === 'left')) {
+      // 居民和位置都没变，只是换了长相：鱼留在原地，换上新的图
+      const fresh = new Map(species.map((item) => [item.id, item]));
+      for (const creature of sea.creatures) {
+        const next = fresh.get(creature.species.id);
+        creature.species.img = next.img;
+        creature.species.puffedImg = next.puffedImg;
+      }
+      window.ReefUI.hide();
+      draw();
+      return;
+    }
+    castNow = cast;
     mirrored = data.corner === 'left';
     sea = new Sea(species, Math.random, data.stats.bonds);
     sea.stats.fed = data.stats.fed;

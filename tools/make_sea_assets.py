@@ -11,6 +11,7 @@
     pip install bpy numpy pillow
     python3 tools/make_sea_assets.py            # 全部
     python3 tools/make_sea_assets.py orca       # 只做某一项：orca / puffer / butterfly / chromis / clownfish / manta / decor / starfish
+    python3 tools/make_sea_assets.py --natural  # 六种居民的"自然"长相（swim-natural.png）；后面同样可以跟名字
     python3 tools/make_sea_assets.py --draft    # 低采样快速预览（每种只出 1 帧到 /tmp/sea_draft）
 """
 import math
@@ -552,6 +553,24 @@ class Creature:
                 verts, faces = uv_sphere(pupil_centre + toward * pupil_r * 0.93, pupil_r * r, segments=12, rings=8)
                 self.add(add_mesh(f'eye_glint_{side}', verts, faces, glint), rigid=True)
 
+    def eye_natural(self, s, theta, radius, iris=(0.8, 0.62, 0.2), sink=0.62):
+        """更像真鱼的眼睛：贴着头的一颗小圆眼，深色瞳孔外一圈虹膜；没有眼白，也没有画上去的高光。"""
+        iris_mat = principled('eye_iris_n', iris, roughness=0.18, coat=1.0)
+        black = principled('eye_black_n', (0.01, 0.012, 0.02), roughness=0.05, coat=1.0)
+        socket = principled('eye_socket_n', tuple(c * 0.22 for c in iris), roughness=0.4, coat=0.3)
+        for side in (1, -1):
+            x, y, z = (float(v) for v in self.profile.point(s, theta))
+            y *= side
+            outward = Vector((0, y, z * 0.35)).normalized()
+            centre = Vector((x, y, z)) - outward * radius * sink
+            for label, c, r, mat in (
+                ('socket', centre - outward * radius * 0.14, radius * 1.1, socket),
+                ('iris', centre, radius, iris_mat),
+                ('pupil', centre + outward * radius * 0.46, radius * 0.6, black),
+            ):
+                verts, faces = uv_sphere(c, r, segments=24, rings=14)
+                self.add(add_mesh(f'eye_{label}_{side}', verts, faces, mat), rigid=True)
+
     def smile(self, s0, s1, z0, lift, radius, mat, steps=12):
         """两侧各一道嘴线：从 s0 到 s1 沿身体表面走，高度从 z0 起、到嘴角上翘 lift。"""
         prof = self.profile
@@ -974,6 +993,262 @@ def make_manta():
 
 
 # ----------------------------------------------------------------------------
+# "自然"长相：同样的六种居民，换成更接近真鱼的身形、配色和眼睛
+# （小眼睛、没有腮红和嘴线、细鳞纹、不那么亮的表皮）。输出 swim-natural.png，和软萌版并排放着，应用里可切换。
+# 取景时让身长占画面的比例和软萌版一致，所以两套长相在海里一样大。
+# ----------------------------------------------------------------------------
+def scales(S, TH, along=44, around=30, start=0.24, end=0.9):
+    """鳞片的纹路：交错排列的一道道小弧线（弧口朝尾）。返回 0~1，1 是纹路上。头和尾柄不画。"""
+    u = S * along
+    v = TH / (2 * np.pi) * around + 0.5 * (np.floor(u) % 2)
+    fu, fv = u % 1, v % 1
+    line = 1 - sstep(0.025, 0.08, np.abs(np.hypot(fu, fv - 0.5) - 0.72))
+    return line * sstep(start, start + 0.08, S) * sstep(end, end - 0.06, S)
+
+
+def gill(S, Z, at=0.27):
+    """鳃盖后缘的一道弧。"""
+    return 1 - sstep(0.0, 0.012, np.abs(S - (at + 0.04 * np.cos(Z * 7))) - 0.003)
+
+
+def natural_skin(name, prof, paint, coat=0.25):
+    return principled(name, image=body_texture(name + '_tex', prof, paint), roughness=0.4, coat=coat, subsurface=0.08)
+
+
+def add_fins(fish, prof, mat, tail, dorsal=None, anal=None, pectoral=None, thickness=0.028):
+    """鱼的常规一套鳍。dorsal / anal：(起点 s, 终点 s, 高度, 后倾)；pectoral：(s, 截面角度, 大小, 扑扇角度)。"""
+    tail_x = float(prof.x_of(1)) + 0.05
+    fish.add(build_fin('tail', fin_points(tail, origin=(tail_x, 0, 0), pivot=(0.1, 0)), mat, thickness))
+    for name, spec, side in (('dorsal', dorsal, 'top'), ('anal', anal, 'bottom')):
+        if spec is None:
+            continue
+        s0, s1, height, lean = spec
+        mid = float(prof.x_of((s0 + s1) / 2))
+        outline = ridge_outline(prof, s0, s1, height, side, lean=lean)
+        fish.add(build_fin(name, fin_points(outline, pivot=(mid, -1.0 if side == 'top' else 1.0), rounds=1), mat, thickness))
+    if pectoral:
+        s, theta_deg, scale, swing = pectoral
+        fan = [(0.02 * scale, 0.0), (-0.04 * scale, 0.08 * scale), (-0.16 * scale, 0.1 * scale), (-0.22 * scale, 0.0), (-0.16 * scale, -0.1 * scale), (-0.04 * scale, -0.08 * scale)]
+        for side in (1, -1):
+            x, y, z = (float(v) for v in prof.point(s, math.radians(theta_deg)))
+            pts = fin_points(fan, origin=(x, y, z), yaw=math.radians(-50), mirror_y=side < 0, pivot=(0.05 * scale, 0))
+            hinge = ((x, y * side, z), (0, 0, 1), math.radians(swing) * side, 2, 0.4)
+            fish.add(build_fin(f'pectoral_{side}', pts, mat, thickness * 0.85), hinge=hinge)
+
+
+def make_orca_natural():
+    new_scene(560, 560, 3.45, target=(-0.12, 0, 0.1), studio=True)
+    prof = Profile(length=2.3, width=0.33, top=0.4, bottom=0.36, peak=0.3, front=0.72, back=1.2, peduncle=0.11, boxy=2.1)
+    k = prof.length / 2
+    black, white, grey = rgb(0.02, 0.024, 0.035), rgb(0.95, 0.95, 0.93), rgb(0.4, 0.43, 0.47)
+
+    def paint(X, Y, Z, S, TH):
+        U = X / k
+        colour = np.broadcast_to(black, X.shape + (3,)).copy()
+        colour = mix(colour, rgb(0.05, 0.06, 0.085), sstep(0.1, 0.38, Z) * 0.7)
+        line = np.where(U > 0.5, -0.09 + 0.02 * np.exp(-((U - 0.55) / 0.1) ** 2), -0.09 - 0.1 * sstep(0.5, 0.1, U))
+        line = line + 0.22 * np.exp(-((U + 0.42) / 0.17) ** 2)  # 后段向上卷的白色侧斑
+        line = np.where(U < -0.74, -1.0, line)
+        colour = mix(colour, white, 1 - sstep(-0.01, 0.01, Z - line))
+        colour = mix(colour, white, blob(U, Z, 0.5, 0.13, 0.1, 0.045, rot=0.06, feather=0.08))  # 眼后白斑
+        saddle = blob(U, np.abs(Y), -0.2, 0.0, 0.17, 0.26) * sstep(0.17, 0.27, Z)
+        return mix(colour, grey, saddle * 0.6)
+
+    skin = natural_skin('orca_n', prof, paint, coat=0.6)
+    dark = principled('orca_n_fin', (0.025, 0.03, 0.045), roughness=0.3, coat=0.6)
+    orca = Creature(prof, axis='z', amplitude=0.13, wave=1.0, power=1.6)
+    orca.add(build_body('body', prof, skin, rings=96, around=64))
+    dorsal_x, dorsal_z = float(prof.x_of(0.42)), float(prof.top_z(0.42)) - 0.05
+    dorsal = [(0.2, 0), (0.11, 0.3), (-0.01, 0.56), (-0.1, 0.6), (-0.14, 0.34), (-0.22, 0), (-0.2, -0.08), (0.2, -0.08)]
+    orca.add(build_fin('dorsal', fin_points(dorsal, origin=(dorsal_x, 0, dorsal_z)), dark, 0.06))
+    half = [(0.16, 0.0), (0.05, 0.13), (-0.08, 0.36), (-0.25, 0.5), (-0.3, 0.42), (-0.2, 0.18), (-0.15, 0.0)]
+    fluke = half + [(u, -v) for u, v in half[-2:0:-1]]
+    orca.add(build_fin('fluke', fin_points(fluke, origin=(-0.98 * k, 0, 0), plane='XY'), dark, 0.05))
+    paddle = [(0.0, 0.03), (0.12, 0.0), (0.1, -0.26), (0.0, -0.42), (-0.14, -0.4), (-0.15, -0.18), (-0.11, 0.03)]
+    for side in (1, -1):
+        origin = (0.42 * k, 0.24, -0.2)
+        pts = fin_points(paddle, origin=origin, tilt=math.radians(58), mirror_y=side < 0)
+        hinge = ((origin[0], origin[1] * side, origin[2]), (1, 0, 0), math.radians(12) * side, 1, 0.6)
+        orca.add(build_fin(f'flipper_{side}', pts, dark, 0.05), hinge=hinge)
+    orca.eye_natural(s=0.15, theta=math.radians(177), radius=0.03, iris=(0.2, 0.13, 0.07))
+    render_frames(orca, os.path.join(SEA_DIR, 'orca', 'swim-natural.png'), 12, 'orca-natural')
+
+
+def make_puffer_natural(puffed=False):
+    new_scene(460, 460, 3.0, target=(-0.05, 0, 0), studio=True)
+    k = 1.75 if puffed else 1.0
+    prof = Profile(
+        length=1.5 * (1.08 if puffed else 1), width=0.33 * k, top=0.35 * k, bottom=0.36 * k,
+        peak=0.4, front=0.55, back=0.85 if not puffed else 0.6, peduncle=0.2 / k, boxy=2.1,
+    )
+    olive, cream, dark = rgb(0.56, 0.47, 0.22), rgb(0.96, 0.94, 0.86), rgb(0.2, 0.15, 0.07)
+    rng = np.random.default_rng(11)
+    spots = [(rng.uniform(0.22, 0.9), rng.uniform(0.12, 0.88) * math.pi, rng.uniform(0.022, 0.045)) for _ in range(46)]
+
+    def paint(X, Y, Z, S, TH):
+        colour = np.broadcast_to(olive, X.shape + (3,)).copy()
+        colour = mix(colour, rgb(0.4, 0.33, 0.14), sstep(0.1, 0.34 * k, Z) * 0.6)
+        mask = np.zeros(X.shape)
+        for s, th, r in spots:
+            for side in (1, -1):
+                px, py, pz = (float(v) for v in prof.point(s, th))
+                d = np.sqrt((X - px) ** 2 + (Y - py * side) ** 2 + (Z - pz) ** 2)
+                mask = np.maximum(mask, 1 - sstep(r * k * 0.8, r * k * 1.2, d))
+        colour = mix(colour, dark, mask * 0.8)
+        belly = -0.07 * k + 0.02 * k * np.sin(X * 11)
+        return mix(colour, cream, 1 - sstep(-0.04, 0.04, Z - belly))
+
+    skin = natural_skin('puffer_n', prof, paint, coat=0.2)
+    fin_mat = fin_material('puffer_n_fin', (0.78, 0.7, 0.45), (0.5, 0.42, 0.2), (0.86, 0.8, 0.6), rays=9, tip_alpha=0.5)
+    puffer = Creature(prof, axis='y', amplitude=0.05 if puffed else 0.14, wave=0.9, power=2.2)
+    puffer.add(build_body('body', prof, skin, rings=96, around=64))
+    tail = [(0.08, 0), (0.0, 0.08), (-0.2, 0.19), (-0.32, 0.17), (-0.3, 0), (-0.32, -0.17), (-0.2, -0.19), (0.0, -0.08)]
+    add_fins(puffer, prof, fin_mat, tail, dorsal=(0.72, 0.9, 0.12, 0.5), anal=(0.74, 0.9, 0.1, 0.5), pectoral=(0.34, -8, 0.9, 24))
+    nose = float(prof.x_of(0))
+    verts, faces = uv_sphere((nose - 0.035, 0, -0.03 * k), 0.05, scale=(0.8, 1.0, 0.75))  # 喙状的小嘴
+    puffer.add(add_mesh('beak', verts, faces, principled('beak_n', (0.9, 0.86, 0.74), roughness=0.4, coat=0.3)), rigid=True)
+    if puffed:
+        spikes_v, spikes_f = [], []
+        golden = math.pi * (3 - math.sqrt(5))
+        total = 170
+        for i in range(total):
+            zz = 1 - 2 * (i + 0.5) / total
+            th = math.atan2(zz, math.cos(golden * i) * math.sqrt(1 - zz * zz))
+            s = 0.5 - 0.5 * math.sin(golden * i) * math.sqrt(1 - zz * zz)
+            if s < 0.3 or s > 0.9:
+                continue
+            base = Vector([float(v) for v in prof.point(s, th)])
+            p1 = Vector([float(v) for v in prof.point(s + 0.01, th)])
+            p2 = Vector([float(v) for v in prof.point(s, th + 0.02)])
+            normal = (p2 - base).cross(p1 - base).normalized()
+            if normal.dot(Vector((0, base.y, base.z))) < 0:
+                normal = -normal
+            t1 = (p1 - base).normalized()
+            t2 = normal.cross(t1)
+            start = len(spikes_v)
+            for q in range(6):
+                ang = 2 * math.pi * q / 6
+                spikes_v.append(base - normal * 0.01 + (t1 * math.cos(ang) + t2 * math.sin(ang)) * 0.022)
+            spikes_v.append(base + normal * 0.11)
+            spikes_f += [(start + q, start + (q + 1) % 6, start + 6) for q in range(6)]
+        puffer.add(add_mesh('spikes', spikes_v, spikes_f, principled('spike_n', (0.93, 0.9, 0.78), roughness=0.4), smooth=False))
+    puffer.eye_natural(s=0.2 if not puffed else 0.17, theta=math.radians(150), radius=0.07, iris=(0.85, 0.62, 0.15), sink=0.5)
+    render_frames(puffer, os.path.join(SEA_DIR, 'puffer', 'puffed-natural.png' if puffed else 'swim-natural.png'), 12, 'puffed-natural' if puffed else 'puffer-natural')
+
+
+def make_butterfly_natural():
+    new_scene(320, 320, 2.08, target=(-0.11, 0, 0), studio=True)
+    prof = Profile(length=1.3, width=0.13, top=0.45, bottom=0.43, peak=0.46, front=0.92, back=0.85, peduncle=0.2, boxy=2.0)
+    yellow, white, black = rgb(0.98, 0.8, 0.08), rgb(0.97, 0.96, 0.9), rgb(0.05, 0.05, 0.07)
+
+    def paint(X, Y, Z, S, TH):
+        colour = np.broadcast_to(yellow, X.shape + (3,)).copy()
+        colour = mix(colour, rgb(0.86, 0.62, 0.03), sstep(0.12, 0.44, Z) * 0.55)
+        colour = mix(colour, rgb(1.0, 0.9, 0.42), sstep(-0.08, -0.42, Z) * 0.6)
+        colour = colour * (1 - 0.11 * scales(S, TH, along=30, around=26))[..., None]
+        colour = colour * (1 - 0.2 * gill(S, Z))[..., None]
+        colour = mix(colour, white, (1 - sstep(0.0, 0.015, np.abs(S - 0.845) - 0.016)))  # 尾柄上的白环
+        return mix(colour, black, (1 - sstep(0.0, 0.015, np.abs(S - 0.89) - 0.018)))
+
+    fish = Creature(prof, axis='y', amplitude=0.19, wave=1.1, power=1.8)
+    fish.add(build_body('body', prof, natural_skin('butterfly_n', prof, paint), rings=96, around=64))
+    fin_mat = fin_material('butterfly_n_fin', (0.98, 0.82, 0.15), (0.82, 0.6, 0.04), (1.0, 0.9, 0.45), rays=13, tip_alpha=0.5)
+    tail = [(0.08, 0), (0.0, 0.1), (-0.2, 0.25), (-0.32, 0.24), (-0.25, 0), (-0.32, -0.24), (-0.2, -0.25), (0.0, -0.1)]
+    add_fins(fish, prof, fin_mat, tail, dorsal=(0.28, 0.85, 0.15, 0.3), anal=(0.52, 0.85, 0.14, 0.3), pectoral=(0.33, -18, 0.9, 20))
+    fish.eye_natural(s=0.18, theta=math.radians(158), radius=0.05, iris=(0.92, 0.76, 0.2))
+    render_frames(fish, os.path.join(SEA_DIR, 'butterfly', 'swim-natural.png'), 12, 'butterfly-natural')
+
+
+def make_chromis_natural():
+    new_scene(320, 320, 2.25, target=(-0.14, 0, 0), studio=True)
+    prof = Profile(length=1.42, width=0.14, top=0.29, bottom=0.27, peak=0.36, front=0.64, back=1.0, peduncle=0.18, boxy=2.0)
+    back, flank, belly = rgb(0.07, 0.36, 0.66), rgb(0.26, 0.7, 0.78), rgb(0.9, 0.96, 0.95)
+
+    def paint(X, Y, Z, S, TH):
+        colour = np.broadcast_to(flank, X.shape + (3,)).copy()
+        colour = mix(colour, back, sstep(0.02, 0.24, Z))
+        colour = mix(colour, belly, sstep(-0.06, -0.22, Z))
+        colour = colour * (1 - 0.13 * scales(S, TH, along=32, around=22))[..., None]
+        colour = colour * (1 - 0.3 * gill(S, Z, at=0.25))[..., None]
+        return mix(colour, rgb(0.03, 0.12, 0.3), (1 - sstep(0.0, 0.02, np.abs(S - 0.92) - 0.03)) * 0.6)
+
+    fish = Creature(prof, axis='y', amplitude=0.2, wave=1.15, power=1.8)
+    fish.add(build_body('body', prof, natural_skin('chromis_n', prof, paint, coat=0.35), rings=96, around=64))
+    fin_mat = fin_material('chromis_n_fin', (0.3, 0.62, 0.78), (0.08, 0.3, 0.55), (0.7, 0.9, 0.95), rays=12, tip_alpha=0.45)
+    fork = [(0.08, 0), (0.0, 0.07), (-0.2, 0.22), (-0.4, 0.3), (-0.3, 0.13), (-0.16, 0), (-0.3, -0.13), (-0.4, -0.3), (-0.2, -0.22), (0.0, -0.07)]
+    add_fins(fish, prof, fin_mat, fork, dorsal=(0.3, 0.8, 0.11, 0.5), anal=(0.58, 0.8, 0.09, 0.5), pectoral=(0.33, -16, 0.85, 22))
+    fish.eye_natural(s=0.14, theta=math.radians(160), radius=0.045, iris=(0.7, 0.82, 0.86))
+    render_frames(fish, os.path.join(SEA_DIR, 'chromis', 'swim-natural.png'), 12, 'chromis-natural')
+
+
+def make_clown_natural():
+    new_scene(320, 320, 2.18, target=(-0.13, 0, 0), studio=True)
+    prof = Profile(length=1.42, width=0.17, top=0.32, bottom=0.32, peak=0.4, front=0.62, back=0.88, peduncle=0.25, boxy=2.0)
+    orange, white, black = rgb(0.95, 0.4, 0.04), rgb(0.97, 0.97, 0.94), rgb(0.04, 0.04, 0.06)
+
+    def paint(X, Y, Z, S, TH):
+        colour = np.broadcast_to(orange, X.shape + (3,)).copy()
+        colour = mix(colour, rgb(0.82, 0.27, 0.02), sstep(0.08, 0.32, Z) * 0.6)
+        colour = mix(colour, rgb(1.0, 0.58, 0.16), sstep(-0.05, -0.3, Z) * 0.6)
+        colour = colour * (1 - 0.1 * scales(S, TH, along=30, around=22))[..., None]
+        bands = (
+            (S - (0.25 + 0.04 * np.cos(Z * 7)), 0.03),
+            (S - (0.56 - 0.055 * np.exp(-((Z / 0.15) ** 2))), 0.042),
+            (S - 0.87, 0.024),
+        )
+        for offset, half in bands:
+            d = np.abs(offset)
+            colour = mix(colour, black, 1 - sstep(half + 0.005, half + 0.018, d))
+            colour = mix(colour, white, 1 - sstep(half - 0.006, half + 0.003, d))
+        return colour
+
+    fish = Creature(prof, axis='y', amplitude=0.19, wave=1.1, power=1.8)
+    fish.add(build_body('body', prof, natural_skin('clown_n', prof, paint), rings=96, around=64))
+    fin_mat = fin_material('clown_n_fin', (0.95, 0.46, 0.06), (0.78, 0.26, 0.02), (0.04, 0.04, 0.06), rays=11, tip_alpha=0.78)
+    tail = [(0.08, 0), (0.0, 0.09), (-0.18, 0.21), (-0.3, 0.19), (-0.34, 0), (-0.3, -0.19), (-0.18, -0.21), (0.0, -0.09)]
+    add_fins(fish, prof, fin_mat, tail, dorsal=(0.26, 0.84, 0.12, 0.3), anal=(0.58, 0.84, 0.1, 0.3), pectoral=(0.34, -20, 0.95, 22))
+    fish.eye_natural(s=0.13, theta=math.radians(160), radius=0.05, iris=(0.8, 0.4, 0.08))
+    render_frames(fish, os.path.join(SEA_DIR, 'clownfish', 'swim-natural.png'), 12, 'clownfish-natural')
+
+
+def make_manta_natural():
+    new_scene(520, 520, 2.55, yaw=math.radians(32), pitch=math.radians(34), target=(-0.26, 0, 0.02), studio=True)
+    prof = WingProfile(length=1.5, span=1.0, head=0.3, thick=0.1, ridge=0.12)
+    ink, deep, white = rgb(0.06, 0.08, 0.14), rgb(0.02, 0.03, 0.06), rgb(0.95, 0.96, 0.96)
+
+    def paint(X, Y, Z, S, TH):
+        top = sstep(-0.3, 0.3, np.sin(WingProfile.spread(TH)))
+        reach = np.abs(Y) / prof.span
+        back = mix(np.broadcast_to(ink, X.shape + (3,)).copy(), deep, sstep(0.3, 1.0, reach) * 0.8)
+        for side in (1, -1):
+            back = mix(back, rgb(0.72, 0.76, 0.8), blob(X, Y * side, 0.22, 0.32, 0.2, 0.07, rot=0.75, feather=0.25) * 0.8)  # 肩斑
+        belly = mix(np.broadcast_to(white, X.shape + (3,)).copy(), rgb(0.6, 0.63, 0.68), sstep(0.6, 1.0, reach) * 0.6)
+        return mix(belly, back, top)
+
+    skin = natural_skin('manta_n', prof, paint, coat=0.35)
+    dark = principled('manta_n_fin', (0.04, 0.055, 0.1), roughness=0.36, coat=0.35)
+
+    def flap(rest, phase):
+        reach = np.abs(rest[:, 1]) / prof.span
+        lift = 0.3 * reach ** 1.5 * np.sin(phase - 1.3 * reach) - 0.045 * (1 - reach) * np.sin(phase)
+        behind = np.clip(-0.74 - rest[:, 0], 0, None)
+        return lift + 0.07 * behind * np.sin(phase - 3.0 * behind)
+
+    manta = Creature(prof, axis='z', amplitude=0, flap=flap)
+    manta.add(build_body('body', prof, skin, rings=96, around=96))
+    tail_pts = [Vector((-0.72 - 0.95 * t, 0, -0.03 * t)) for t in np.linspace(0, 1, 14)]
+    verts, faces = tube(tail_pts, 0.018)
+    manta.add(add_mesh('tail', verts, faces, dark))
+    horn = [(-0.04, 0.05), (0.12, 0.05), (0.24, 0.0), (0.26, -0.07), (0.16, -0.12), (0.02, -0.08), (-0.05, -0.02)]
+    front = float(prof.x_of(0.03))
+    for side in (1, -1):
+        pts = fin_points(horn, origin=(front, 0.2, -0.02), yaw=math.radians(14), mirror_y=side < 0)
+        manta.add(build_fin(f'horn_{side}', pts, dark, 0.045))
+    manta.eye_natural(s=0.085, theta=math.radians(172), radius=0.04, iris=(0.25, 0.2, 0.15), sink=0.45)
+    render_frames(manta, os.path.join(SEA_DIR, 'manta', 'swim-natural.png'), 12, 'manta-natural')
+
+
+# ----------------------------------------------------------------------------
 # 布景：沙地、礁石、珊瑚；海星单独一张
 # ----------------------------------------------------------------------------
 def fbm(p, octaves=4):
@@ -1164,10 +1439,20 @@ JOBS = {
     'starfish': [make_starfish],
 }
 
+NATURAL_JOBS = {
+    'orca': [make_orca_natural],
+    'puffer': [lambda: make_puffer_natural(False), lambda: make_puffer_natural(True)],
+    'butterfly': [make_butterfly_natural],
+    'chromis': [make_chromis_natural],
+    'clownfish': [make_clown_natural],
+    'manta': [make_manta_natural],
+}
+
 if __name__ == '__main__':
-    wanted = [arg for arg in sys.argv[1:] if not arg.startswith('--')] or list(JOBS)
+    jobs = NATURAL_JOBS if '--natural' in sys.argv else JOBS
+    wanted = [arg for arg in sys.argv[1:] if not arg.startswith('--')] or list(jobs)
     for key in wanted:
-        if key not in JOBS:
-            sys.exit(f'未知的项目：{key}（可选：{", ".join(JOBS)}）')
-        for job in JOBS[key]:
+        if key not in jobs:
+            sys.exit(f'未知的项目：{key}（可选：{", ".join(jobs)}）')
+        for job in jobs[key]:
             job()

@@ -54,6 +54,22 @@ function normalizeCreature(id, dir, raw, files) {
   } else if (src.home !== undefined) {
     warnings.push('home 需要写成 { "x": 数字, "y": 数字, "range": 数字 }，已忽略');
   }
+  // 另外几套长相（比如"自然"）：{ 名字: { image, puffedImage } }，帧数和默认那套相同。图不齐的那一套不采用
+  const looks = {};
+  if (src.looks && typeof src.looks === 'object') {
+    for (const [name, look] of Object.entries(src.looks)) {
+      if (!look || typeof look.image !== 'string' || !files.has(look.image)) {
+        warnings.push(`长相「${name}」的图片不存在，已忽略`);
+        continue;
+      }
+      const puffed = typeof look.puffedImage === 'string' && files.has(look.puffedImage) ? look.puffedImage : null;
+      if (whenScared === 'puff' && puffed === null) {
+        warnings.push(`长相「${name}」缺少鼓起来的图，已忽略`);
+        continue;
+      }
+      looks[name] = { image: look.image, puffedImage: puffed };
+    }
+  }
   const frames = Math.round(num(src.frames, DEFAULTS.frames, 1, 64));
   return {
     warnings,
@@ -75,8 +91,14 @@ function normalizeCreature(id, dir, raw, files) {
       school: src.school === true,
       whenScared,
       home,
+      looks,
     },
   };
+}
+
+/** 这种生物在某套长相下用哪几张图；它没有这套长相就用默认的。 */
+function lookOf(species, look) {
+  return species.looks[look] || { image: species.image, puffedImage: species.puffedImage };
 }
 
 /** 读取一个生物包文件夹；不可用时 species 为 null。 */
@@ -117,4 +139,4 @@ function scanCreatures(roots) {
   return { species, problems };
 }
 
-module.exports = { DEFAULTS, normalizeCreature, loadCreature, scanCreatures };
+module.exports = { DEFAULTS, normalizeCreature, lookOf, loadCreature, scanCreatures };

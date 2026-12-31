@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { Sea, WORLD, SWIM_LIMIT, waterDepth, floorY, bondLevel } = require('../src/core/sea.js');
-const { normalizeCreature, scanCreatures } = require('../src/core/seapack.js');
+const { normalizeCreature, lookOf, scanCreatures } = require('../src/core/seapack.js');
 
 /** 可重复的随机数，测试结果不随运行变化。 */
 function seeded(seed) {
@@ -265,11 +265,31 @@ test('生物包：缺图不可用；puff 没有鼓起图时退回 flee；数值�
   assert.ok(warnings.length >= 1);
 });
 
+test('多套长相：图齐的才采用，没有那套长相的生物用默认图', () => {
+  const files = new Set(['a.png', 'a-n.png', 'p.png', 'p-n.png']);
+  const fish = normalizeCreature('x', '/x', { image: 'a.png', looks: { natural: { image: 'a-n.png' }, ghost: { image: 'missing.png' } } }, files);
+  assert.deepEqual(fish.species.looks, { natural: { image: 'a-n.png', puffedImage: null } });
+  assert.ok(fish.warnings.some((line) => line.includes('ghost')));
+  assert.deepEqual(lookOf(fish.species, 'natural'), { image: 'a-n.png', puffedImage: null });
+  assert.deepEqual(lookOf(fish.species, 'cute'), { image: 'a.png', puffedImage: null }, '默认长相就是 image');
+  assert.deepEqual(lookOf(fish.species, 'nonexistent'), { image: 'a.png', puffedImage: null });
+  // 会鼓起来的生物：另一套长相也得有鼓起来的图，否则换装后一受惊就对不上
+  const puffer = normalizeCreature('y', '/y', { image: 'a.png', puffedImage: 'p.png', whenScared: 'puff', looks: { natural: { image: 'a-n.png' } } }, files);
+  assert.deepEqual(puffer.species.looks, {});
+  const whole = normalizeCreature('y', '/y', { image: 'a.png', puffedImage: 'p.png', whenScared: 'puff', looks: { natural: { image: 'a-n.png', puffedImage: 'p-n.png' } } }, files);
+  assert.deepEqual(lookOf(whole.species, 'natural'), { image: 'a-n.png', puffedImage: 'p-n.png' });
+});
+
 test('内置的六种海洋生物完整可用', () => {
   const { species: all, problems } = scanCreatures([path.join(__dirname, '..', '..', 'sea')]);
   assert.deepEqual(problems, []);
   assert.deepEqual([...all.keys()].sort(), ['butterfly', 'chromis', 'clownfish', 'manta', 'orca', 'puffer']);
   assert.ok(all.get('clownfish').home, '小丑鱼有家（海葵旁边）');
+  for (const item of all.values()) {
+    const natural = lookOf(item, 'natural');
+    assert.notEqual(natural.image, item.image, `${item.id} 应有一套“自然”长相`);
+    if (item.whenScared === 'puff') assert.notEqual(natural.puffedImage, item.puffedImage);
+  }
   assert.equal(all.get('puffer').whenScared, 'puff');
   assert.equal(all.get('butterfly').count, 3);
 });

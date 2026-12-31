@@ -11,5 +11,14 @@
   "curious": 0.3,
   "school": true,
   "whenScared": "flee",
-  "home": { "x": 240, "y": 236, "range": 62 }
+  "home": {
+    "x": 240,
+    "y": 236,
+    "range": 62
+  },
+  "looks": {
+    "natural": {
+      "image": "swim-natural.png"
+    }
+  }
 }

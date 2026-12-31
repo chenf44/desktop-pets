@@ -10,5 +10,10 @@
   "shy": 0.55,
   "curious": 0.35,
   "school": true,
-  "whenScared": "flee"
+  "whenScared": "flee",
+  "looks": {
+    "natural": {
+      "image": "swim-natural.png"
+    }
+  }
 }

@@ -3,7 +3,7 @@
  * 鼠标怎么动、点哪里都按下面的脚本进行，所以每次录出来都一样，也不受机器快慢影响。
  *
  * 用法（在 app/ 目录里）：
- *     npx electron ../tools/record_preview.js <输出目录> [秒数]
+ *     npx electron ../tools/record_preview.js <输出目录> [秒数] [长相：cute 或 natural]
  * 输出透明背景的 PNG 序列（f_0000.png…）和每帧的鼠标位置 cursor.json，可再用 ffmpeg 叠到任意桌面背景上合成视频。
  */
 'use strict';
@@ -14,11 +14,12 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const appSrc = path.join(__dirname, '..', 'app', 'src');
-const { scanCreatures } = require(path.join(appSrc, 'core', 'seapack.js'));
+const { scanCreatures, lookOf } = require(path.join(appSrc, 'core', 'seapack.js'));
 const { WORLD } = require(path.join(appSrc, 'core', 'sea.js'));
 
 const outDir = path.resolve(process.argv[2] || 'preview-frames');
 const seconds = Number(process.argv[3]) || 28;
+const lookName = process.argv[4] && !process.argv[4].startsWith('--') ? process.argv[4] : 'cute'; // 第三个参数：录哪套长相（cute / natural）
 const FPS = 30;
 const SCALE = 2; // 截图倍率：相当于 Retina 屏
 const HOUR = 60 * 60 * 1000;
@@ -112,7 +113,10 @@ app.whenReady().then(() => {
       corner: 'right',
       awayMs: 9.5 * HOUR,
       stats: { created: new Date(Date.now() - 2 * 24 * HOUR).toISOString(), fed: 12, petted: 30, bonds: { 'orca-0': 8, 'puffer-0': 3, 'butterfly-0': 5, 'butterfly-1': 2 } },
-      species: [...species.values()].map((item) => ({ ...item, imageUrl: url(item, item.image), puffedUrl: item.puffedImage ? url(item, item.puffedImage) : null })),
+      species: [...species.values()].map((item) => {
+        const look = lookOf(item, lookName);
+        return { ...item, imageUrl: url(item, look.image), puffedUrl: look.puffedImage ? url(item, look.puffedImage) : null };
+      }),
     });
     for (let waited = 0; waited < 100 && !(await js('Boolean(window.__reef.status())')); waited += 1) await sleep(50);
     await js('window.__reef.manual(true)');
