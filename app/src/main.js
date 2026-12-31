@@ -4,17 +4,23 @@
  */
 'use strict';
 
-const { app, Menu, screen } = require('electron');
+const { app, Menu, dialog, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { scanCreatures } = require('./core/seapack.js');
 const { Reef, registerReefIpc, normalizeSettings } = require('./reef.js');
+const updater = require('./updater.js');
 
 const SMOKE = process.env.DESKTOP_PETS_SMOKE === '1';
+const FIRST_CHECK_MS = 20 * 1000; // 启动后过一会儿悄悄查一次更新
+const RECHECK_MS = 6 * 60 * 60 * 1000;
 
 /** 一片海；启动完成前为 null。 */
 let reef = null;
 let stateFile = '';
+/** 已经查到发布页上有更新的构建（{ commit, builtAt, size }）；还没查到为 null。 */
+let newer = null;
+let updating = false;
 
 const log = (message) => console.log(`[desktop-pets] ${message}`);
 
@@ -39,6 +45,67 @@ function saveSettings() {
   }
 }
 
+/** 弹一个系统提示框。本应用不在 Dock 里，先把自己叫到前台，提示框才不会被别的窗口盖住。 */
+function ask(options) {
+  app.focus({ steal: true });
+  return dialog.showMessageBox(options);
+}
+
+/** 问一句"现在更新吗"，同意就开始。 */
+async function offerUpdate() {
+  if (updating) return;
+  const size = newer && newer.size ? `会下载约 ${Math.round(newer.size / 1e6)} MB。` : '';
+  const { response } = await ask({
+    type: 'question',
+    message: '有新版本，现在更新吗？',
+    detail: `${size}下载完这片海会消失几秒，然后自己回来。你的设置、亲密度和手帐都会保留。`,
+    buttons: ['现在更新', '以后再说'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response !== 0) return;
+  updating = true;
+  saveSettings();
+  reef.notice('正在下载新版本，下载完会自动重启');
+  updater.install((reason) => {
+    updating = false;
+    reef.notice(null);
+    ask({
+      type: 'warning',
+      message: '更新没有成功',
+      detail: `${reason}。现在运行的还是原来的版本，可以稍后再试。\n详细记录在 ${updater.logFile()}`,
+      buttons: ['好'],
+    });
+  });
+}
+
+/**
+ * 查一次更新。
+ * @param manual true = 用户在菜单里点的，无论结果如何都给个回话；false = 后台悄悄查，只在有新版本时提示一下
+ */
+async function checkForUpdate(manual) {
+  const result = await updater.check();
+  if (result.state === 'available') {
+    newer = result.remote;
+    if (manual) await offerUpdate();
+    else reef.notice('有新版本：右键任意居民 → 更新', 14);
+  } else if (manual) {
+    const said = {
+      latest: { message: '已经是最新版本', detail: '' },
+      dev: { message: '这是开发版本', detail: '它不是从发布页安装的，没法比较新旧。' },
+      error: { message: '没能查到更新', detail: `${result.detail || '发布页上的版本信息看不懂'}。请检查网络后再试。` },
+    }[result.state];
+    await ask({ type: 'info', ...said, buttons: ['好'] });
+  }
+}
+
+/** 右键菜单里和更新有关的那一项。 */
+function updateMenuItems() {
+  if (!updater.supported()) return [];
+  if (updating) return [{ label: '正在更新…', enabled: false }];
+  return [newer ? { label: '更新到新版本', click: () => offerUpdate() } : { label: '检查更新', click: () => checkForUpdate(true) }];
+}
+
 function boot() {
   const userData = app.getPath('userData');
   const userSeaDir = path.join(userData, 'sea');
@@ -53,7 +120,11 @@ function boot() {
     return;
   }
   registerReefIpc(() => reef);
-  reef = new Reef(species, loadSettings(), { save: saveSettings, userDir: userSeaDir });
+  reef = new Reef(species, loadSettings(), { save: saveSettings, userDir: userSeaDir, updateItems: updateMenuItems });
+  if (updater.supported() && !SMOKE) {
+    setTimeout(() => checkForUpdate(false), FIRST_CHECK_MS);
+    setInterval(() => checkForUpdate(false), RECHECK_MS);
+  }
 
   // 分辨率或显示器变化后，把海贴回角落
   const refit = () => reef.refit();
@@ -82,7 +153,16 @@ function runSmoke() {
       `(() => { const el = document.getElementById('book'); return { open: !el.hidden, day: el.querySelector('.day-num').textContent, notes: el.querySelector('.notes').innerText }; })()`,
     );
     fs.writeFileSync(path.join(dir, 'smoke-reef-book.png'), (await web.capturePage()).toPNG());
-    console.log('SMOKE ' + JSON.stringify({ bounds: reef.win.getBounds(), settings: reef.settings, menu, status, book, shot }));
+    const update = await updater.check(); // 发布页上的版本信息取不取得到、看不看得懂
+    // 可选：把"运行随包的安装脚本"这条线也走一遍（在非 Mac 上脚本会自己拒绝，正好用来检查失败时的回话）
+    let install = null;
+    if (process.env.DESKTOP_PETS_SMOKE_INSTALL === '1') {
+      install = await new Promise((resolve) => {
+        updater.install((reason) => resolve({ failed: reason, log: updater.logFile() }));
+        setTimeout(() => resolve({ failed: null }), 8000);
+      });
+    }
+    console.log('SMOKE ' + JSON.stringify({ bounds: reef.win.getBounds(), settings: reef.settings, menu, status, book, update, install, shot }));
     app.quit();
   }, 4000);
 }

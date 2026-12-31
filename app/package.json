@@ -19,7 +19,10 @@
     "appId": "io.github.chenf44.desktop-pets",
     "productName": "DesktopPets",
     "files": ["src/**/*", "package.json"],
-    "extraResources": [{ "from": "../sea", "to": "sea" }],
+    "extraResources": [
+      { "from": "../sea", "to": "sea" },
+      { "from": "../install.sh", "to": "install.sh" }
+    ],
     "directories": { "output": "dist" },
     "mac": {
       "target": "dir",

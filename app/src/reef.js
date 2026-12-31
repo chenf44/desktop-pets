@@ -58,7 +58,7 @@ class Reef {
   /**
    * @param species Map<id, species>：全部可用的生物
    * @param settings normalizeSettings 的结果；本对象会直接改它
-   * @param hooks { save(), userDir } save 持久化设置；userDir 是用户自己放海洋生物的文件夹
+   * @param hooks { save(), userDir, updateItems() } save 持久化设置；userDir 是用户自己放海洋生物的文件夹；updateItems 返回菜单里和更新有关的项
    */
   constructor(species, settings, hooks) {
     this.species = species;
@@ -141,8 +141,13 @@ class Reef {
     if (!this.win.isDestroyed()) this.win.setBounds(this.box(), false);
   }
 
-  command(type) {
-    if (this.ready && !this.win.isDestroyed()) this.win.webContents.send('reef:command', { type });
+  command(type, extra = {}) {
+    if (this.ready && !this.win.isDestroyed()) this.win.webContents.send('reef:command', { type, ...extra });
+  }
+
+  /** 在海里冒一句话（比如"有新版本"）；seconds 不给就一直留着，text 传 null 是收起。 */
+  notice(text, seconds = null) {
+    this.command('notice', { text, seconds });
   }
 
   toggleSpecies(id) {
@@ -216,6 +221,7 @@ class Reef {
         })),
       },
       { label: '打开我的海洋生物文件夹', click: () => shell.openPath(this.hooks.userDir) },
+      ...this.hooks.updateItems(),
       { type: 'separator' },
       { label: '退出', click: () => app.quit() },
     );

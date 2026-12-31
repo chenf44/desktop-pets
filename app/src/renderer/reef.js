@@ -57,6 +57,7 @@ let overUi = null; // 鼠标正指着的纸片（卡片、手帐或纸签）
 let lastClient = null; // 鼠标最后的窗口坐标；不在窗口里时为 null
 let interactive = false;
 let createdAt = '';
+let notice = null; // 主进程让海里冒的一句话：{ text, until }；until 为 null 表示一直留着
 let castNow = ''; // 现在海里住着谁（种类和数量），用来判断一次设置变化是不是只换了长相
 let awayMs = null;
 let starPulse = 0;
@@ -535,12 +536,24 @@ function drawStarfish() {
 
 /** 第一次用时的提示：告诉人海星能点。画在最上层，不会被海草挡住。 */
 function drawHint() {
-  if (everFed || clock >= HINT_SECONDS) return;
-  const fade = clamp(clock / 0.4, 0, 1) * clamp((HINT_SECONDS - clock) / 0.6, 0, 1);
+  let text;
+  let fade;
+  if (notice) {
+    // 主进程的通知（更新之类）优先于新手提示
+    if (notice.until !== null && clock >= notice.until) {
+      notice = null;
+      return;
+    }
+    text = notice.text;
+    fade = clamp((clock - notice.since) / 0.4, 0, 1) * (notice.until === null ? 1 : clamp((notice.until - clock) / 0.6, 0, 1));
+  } else {
+    if (everFed || clock >= HINT_SECONDS) return;
+    text = paperOn() ? '点居民看卡片 · 点海星喂食' : '点海星喂食 · 右键有菜单';
+    fade = clamp(clock / 0.4, 0, 1) * clamp((HINT_SECONDS - clock) / 0.6, 0, 1);
+  }
   upright(STARFISH.x - 4, STARFISH.y - 44, () => {
     ctx.globalAlpha = fade;
     ctx.font = '600 12px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-    const text = paperOn() ? '点居民看卡片 · 点海星喂食' : '点海星喂食 · 右键有菜单';
     const width = ctx.measureText(text).width + 18;
     const left = mirrored ? -22 : -width + 26; // 气泡朝屏幕里侧展开：海在左下角时向右，在右下角时向左
     ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
@@ -753,6 +766,9 @@ window.reef.onInit(async (data) => {
 window.reef.onCommand((command) => {
   if (command.type === 'feed') feed();
   else if (command.type === 'book' && sea && paperOn()) window.ReefUI.toggleBook(true);
+  else if (command.type === 'notice') {
+    notice = command.text ? { text: command.text, since: clock, until: command.seconds ? clock + command.seconds : null } : null;
+  }
 });
 
 window.ReefUI.init({

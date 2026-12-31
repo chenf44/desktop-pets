@@ -3,6 +3,7 @@
 # 用法：curl -fsSL https://raw.githubusercontent.com/chenf44/desktop-pets/main/install.sh | bash
 #
 # 下载最新版应用到 ~/Applications/DesktopPets.app 并启动；重复执行即更新。
+# 应用内的「检查更新」运行的也是这个脚本（打包时带了一份在应用里）。
 # 你的设置和自己添加的生物存在 ~/Library/Application Support/DesktopPets，更新不会动它。
 set -euo pipefail
 
@@ -42,5 +43,5 @@ cat <<MSG
   点水边的"手帐"纸签：第几天、亲密度、你不在时的事
   右键居民或海星：居民、大小、位置、退出
 如果系统提示"无法打开"：系统设置 → 隐私与安全性 → 仍要打开。
-以后更新：重新执行同一行安装命令。
+以后更新：右键任意居民或海星 → 检查更新。
 MSG

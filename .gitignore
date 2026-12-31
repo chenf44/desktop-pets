@@ -1,3 +1,5 @@
 node_modules/
 app/dist/
 .DS_Store
+# 构建时写入的版本信息
+app/src/build.json

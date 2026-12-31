@@ -16,7 +16,7 @@ curl -fsSL https://raw.githubusercontent.com/chenf44/desktop-pets/main/install.s
 
 应用装在 `~/Applications/DesktopPets.app`。如果系统提示"无法打开"：系统设置 → 隐私与安全性 → 仍要打开。
 
-**更新**：重新执行同一行命令。设置和你自己添加的生物不会丢。
+**更新**：右键任意居民或海星 →「检查更新」，有新版本就会问你要不要更新，下载完自动重启。应用启动后也会自己悄悄查一次，有新版本时在海里冒一句提示。重新执行上面那行安装命令也一样能更新。设置和你自己添加的生物不会丢。
 
 **卸载**：
 
@@ -125,6 +125,7 @@ cd app && npx electron ../tools/record_preview.js /tmp/preview 28
 | `app/src/core/journal.js` | 手帐里的文字：第几天、你不在的时候发生的事 |
 | `app/src/core/seapack.js` | 读取并校验海洋生物包 |
 | `app/src/reef.js` | 海域窗口、右键菜单、设置 |
+| `app/src/updater.js`、`core/update.js` | 应用内更新：比对版本、运行安装脚本 |
 | `app/src/renderer/reef.*` | 画水、布景、海草、居民和气泡；上报鼠标 |
 | `app/src/renderer/reef-ui.js` | 纸质界面：居民卡片、手帐本 |
 | `app/src/main.js` | 装配、设置的读写 |

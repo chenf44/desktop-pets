@@ -4,7 +4,7 @@ name: build-mac
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'sea/**', '.github/workflows/build.yml']
+    paths: ['app/**', 'sea/**', 'install.sh', '.github/workflows/build.yml']
   workflow_dispatch:
 
 permissions:
@@ -29,6 +29,9 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - run: npm ci
       - run: npm test
+      - name: 写入构建信息
+        # 应用靠它知道自己是哪一次构建；发布页上放同样一份，应用内"检查更新"就是比这两份
+        run: printf '{"commit":"%s","builtAt":"%s"}\n' "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > src/build.json
       - name: 打包
         run: npx electron-builder --mac dir --arm64 --publish never
         env:
@@ -48,10 +51,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="$(node -p "require('./package.json').version")"
-          notes="自动构建：版本 $version，提交 ${GITHUB_SHA::7}。安装方法见仓库 README。"
+          notes="自动构建：版本 ${version}，提交 ${GITHUB_SHA::7}。安装方法见仓库 README。"
           if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit latest --repo "$GITHUB_REPOSITORY" --notes "$notes"
           else
             gh release create latest --repo "$GITHUB_REPOSITORY" --title "DesktopPets 最新版" --notes "$notes" --target "$GITHUB_SHA"
           fi
           gh release upload latest "$GITHUB_WORKSPACE/DesktopPets-mac-arm64.zip" --repo "$GITHUB_REPOSITORY" --clobber
+          # 版本信息最后上传：安装包就位之后，已经装好的应用才会看到"有新版本"
+          node -e "const b = require('./src/build.json'); b.size = require('fs').statSync(process.argv[1]).size; console.log(JSON.stringify(b))" "$GITHUB_WORKSPACE/DesktopPets-mac-arm64.zip" > "$GITHUB_WORKSPACE/version.json"
+          cat "$GITHUB_WORKSPACE/version.json"
+          gh release upload latest "$GITHUB_WORKSPACE/version.json" --repo "$GITHUB_REPOSITORY" --clobber
