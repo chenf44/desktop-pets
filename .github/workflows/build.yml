@@ -4,7 +4,7 @@ name: build-mac
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'pets/**', '.github/workflows/build.yml']
+    paths: ['app/**', 'sea/**', 'pets/**', '.github/workflows/build.yml']
   workflow_dispatch:
 
 permissions:

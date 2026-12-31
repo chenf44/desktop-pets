@@ -1,7 +1,8 @@
 /**
- * 主进程：每只宠物一个透明置顶小窗，窗口位置就是宠物位置。
- * 这里负责窗口、拖拽与飞行的逐帧驱动、右键菜单和状态保存；
- * 物理与动画调度的规则在 core/ 里，本文件只做装配。
+ * 主进程。应用的主体是屏幕下角的"一片海"（见 reef.js）；
+ * 另外保留了透明视频宠物：每只一个透明置顶小窗，窗口位置就是宠物位置，默认不显示，可在海的右键菜单里打开。
+ * 这里负责装配、视频宠物的拖拽与飞行逐帧驱动、它们的右键菜单，以及状态保存；
+ * 物理、动画调度和海里的模拟规则都在 core/ 里。
  */
 'use strict';
 
@@ -12,6 +13,8 @@ const { pathToFileURL } = require('node:url');
 const physics = require('./core/physics.js');
 const { PetBrain } = require('./core/brain.js');
 const { scanPacks, VIDEO_EXT } = require('./core/petpack.js');
+const { scanCreatures } = require('./core/seapack.js');
+const { Reef, registerReefIpc, normalizeSettings } = require('./reef.js');
 
 const FRAME_MS = 1000 / 60;
 const CLICK_MOVE_PX = 5; // 按下后移动超过它才算拖拽，否则算点击
@@ -23,13 +26,17 @@ const SCALES = [
   { label: '大', value: 1.35 },
 ];
 const SMOKE = process.env.DESKTOP_PETS_SMOKE === '1';
+const STATE_VERSION = 2; // 2 = 改成一片海之后的存档
 
 /** 所有已创建的宠物窗口，按宠物包 id 索引。 */
 const pets = new Map();
 let packs = new Map();
-let savedState = { pets: {} };
+/** 一片海；没有任何可用的海洋生物时为 null。 */
+let reef = null;
+let savedState = { version: STATE_VERSION, pets: {}, reef: null };
 let stateFile = '';
 let userPetsDir = '';
+let userSeaDir = '';
 
 const log = (message) => console.log(`[desktop-pets] ${message}`);
 const nowMs = () => Number(process.hrtime.bigint() / 1000n) / 1000;
@@ -37,7 +44,14 @@ const nowMs = () => Number(process.hrtime.bigint() / 1000n) / 1000;
 function loadState() {
   try {
     const parsed = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    if (parsed && typeof parsed.pets === 'object' && parsed.pets !== null) savedState = parsed;
+    if (!parsed || typeof parsed.pets !== 'object' || parsed.pets === null) return;
+    savedState = { version: STATE_VERSION, pets: parsed.pets, reef: parsed.reef ?? null };
+    if (parsed.version !== STATE_VERSION) {
+      // 旧版存档里视频宠物默认是显示的；改成一片海后它们默认收起，位置和大小保留
+      for (const entry of Object.values(savedState.pets)) {
+        if (entry && typeof entry === 'object') entry.visible = false;
+      }
+    }
   } catch {
     // 第一次启动没有状态文件，用默认值
   }
@@ -46,6 +60,10 @@ function loadState() {
 function saveState() {
   for (const pet of pets.values()) {
     savedState.pets[pet.pack.id] = { visible: true, x: pet.pos.x, y: pet.pos.y, scale: pet.scale };
+  }
+  if (reef) {
+    reef.touch();
+    savedState.reef = reef.settings;
   }
   try {
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
@@ -310,7 +328,7 @@ function openMenu(pet) {
         label: pack.name,
         type: 'checkbox',
         checked: pets.has(pack.id),
-        enabled: !(pets.has(pack.id) && pets.size === 1), // 至少留一只，否则就没有入口再打开菜单了
+        enabled: !(pets.has(pack.id) && pets.size === 1 && reef === null), // 没有海的时候至少留一只，否则就没有入口再打开菜单了
         click: () => (pets.has(pack.id) ? hidePet(pack.id) : showPet(pack)),
       })),
     },
@@ -345,26 +363,56 @@ function registerIpc() {
   });
 }
 
+/** 并进海的右键菜单：视频宠物的开关。 */
+function petMenuItems() {
+  if (packs.size === 0) return [];
+  return [
+    {
+      label: '陆地宠物',
+      submenu: [...packs.values()].map((pack) => ({
+        label: pack.name,
+        type: 'checkbox',
+        checked: pets.has(pack.id),
+        click: () => (pets.has(pack.id) ? hidePet(pack.id) : showPet(pack)),
+      })),
+    },
+  ];
+}
+
 function boot() {
-  userPetsDir = path.join(app.getPath('userData'), 'pets');
-  stateFile = path.join(app.getPath('userData'), 'state.json');
+  const userData = app.getPath('userData');
+  userPetsDir = path.join(userData, 'pets');
+  userSeaDir = path.join(userData, 'sea');
+  stateFile = path.join(userData, 'state.json');
   fs.mkdirSync(userPetsDir, { recursive: true });
-  const builtinDir = app.isPackaged ? path.join(process.resourcesPath, 'pets') : path.join(__dirname, '..', '..', 'pets');
-  const scanned = scanPacks([builtinDir, userPetsDir]);
+  fs.mkdirSync(userSeaDir, { recursive: true });
+  const builtin = (name) => (app.isPackaged ? path.join(process.resourcesPath, name) : path.join(__dirname, '..', '..', name));
+  const scanned = scanPacks([builtin('pets'), userPetsDir]);
   packs = scanned.packs;
-  for (const problem of scanned.problems) log(problem);
-  if (packs.size === 0) {
-    log(`没有可用的宠物包（内置：${builtinDir}，用户：${userPetsDir}）`);
+  const sea = scanCreatures([builtin('sea'), userSeaDir]);
+  for (const problem of [...scanned.problems, ...sea.problems]) log(problem);
+  if (packs.size === 0 && sea.species.size === 0) {
+    log(`没有可用的海洋生物或宠物包（内置：${builtin('sea')}、${builtin('pets')}）`);
     app.quit();
     return;
   }
   loadState();
   registerIpc();
-  const wanted = [...packs.values()].filter((pack) => savedState.pets[pack.id]?.visible !== false);
-  for (const pack of wanted.length > 0 ? wanted : [...packs.values()].slice(0, 1)) showPet(pack);
+  registerReefIpc(() => reef);
+  if (sea.species.size > 0) {
+    reef = new Reef(sea.species, normalizeSettings(savedState.reef), { save: saveState, userDir: userSeaDir, extraMenu: petMenuItems });
+    for (const pack of packs.values()) {
+      if (savedState.pets[pack.id]?.visible === true) showPet(pack); // 有海的时候，视频宠物只在用户打开过时才出现
+    }
+  } else {
+    // 没有任何海洋生物（比如素材被删光了）：退回到只有视频宠物的样子
+    const wanted = [...packs.values()].filter((pack) => savedState.pets[pack.id]?.visible !== false);
+    for (const pack of wanted.length > 0 ? wanted : [...packs.values()].slice(0, 1)) showPet(pack);
+  }
 
-  // 分辨率或显示器变化后，把跑到屏幕外的宠物拉回来
+  // 分辨率或显示器变化后，把海贴回角落，把跑到屏幕外的宠物拉回来
   const refit = () => {
+    if (reef) reef.refit();
     for (const pet of pets.values()) {
       if (pet.mode !== 'rest') continue;
       pet.pos = physics.clampToBounds(pet.pos, pet.boundsAt(pet.pos));
@@ -381,6 +429,21 @@ function boot() {
 function runSmoke() {
   setTimeout(async () => {
     const report = [];
+    if (reef) {
+      const image = await reef.win.webContents.capturePage();
+      const out = path.join(process.env.DESKTOP_PETS_SMOKE_DIR || app.getPath('temp'), 'smoke-reef.png');
+      fs.writeFileSync(out, image.toPNG());
+      const status = await reef.win.webContents.executeJavaScript('window.__reef && window.__reef.status()');
+      const menu = Menu.buildFromTemplate(reef.menuTemplate({ name: '自检' })).items.map((item) => item.label).filter(Boolean);
+      // 顺带走一遍"菜单 → 打开手帐"这条线：手帐应当翻开，并写着这次离开了多久
+      reef.command('book');
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const book = await reef.win.webContents.executeJavaScript(
+        `(() => { const el = document.getElementById('book'); return { open: !el.hidden, day: el.querySelector('.day-num').textContent, notes: el.querySelector('.notes').innerText }; })()`,
+      );
+      fs.writeFileSync(out.replace('.png', '-book.png'), (await reef.win.webContents.capturePage()).toPNG());
+      report.push({ id: 'reef', bounds: reef.win.getBounds(), settings: reef.settings, menu, status, book, shot: out });
+    }
     for (const pet of pets.values()) {
       const image = await pet.win.webContents.capturePage();
       const out = path.join(process.env.DESKTOP_PETS_SMOKE_DIR || app.getPath('temp'), `smoke-${pet.pack.id}.png`);

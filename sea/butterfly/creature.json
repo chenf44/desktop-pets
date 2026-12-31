@@ -1,0 +1,14 @@
+{
+  "name": "小黄鱼",
+  "image": "swim.png",
+  "frames": 12,
+  "fps": 14,
+  "count": 3,
+  "size": 62,
+  "speed": 34,
+  "dash": 210,
+  "shy": 0.65,
+  "curious": 0.2,
+  "school": true,
+  "whenScared": "flee"
+}

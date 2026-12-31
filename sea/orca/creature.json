@@ -1,0 +1,13 @@
+{
+  "name": "小虎鲸",
+  "image": "swim.png",
+  "frames": 12,
+  "fps": 9,
+  "count": 1,
+  "size": 168,
+  "speed": 22,
+  "dash": 120,
+  "shy": 0.2,
+  "curious": 0.95,
+  "whenScared": "flee"
+}

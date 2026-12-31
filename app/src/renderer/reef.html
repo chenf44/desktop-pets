@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file:; style-src 'self'" />
+    <title>一片海</title>
+    <link rel="stylesheet" href="reef.css" />
+  </head>
+  <body>
+    <canvas id="sea"></canvas>
+    <!-- 纸质界面：和海域同一套坐标（560×360），随窗口整体缩放 -->
+    <div id="ui">
+      <button id="tab" class="ui" type="button" title="手帐">手帐</button>
+
+      <section id="card" class="ui paper" hidden>
+        <button class="close" type="button" data-act="close" title="收起">×</button>
+        <div class="stamp"><canvas width="112" height="112"></canvas></div>
+        <div class="who">
+          <div class="name"></div>
+          <div class="state"></div>
+          <div class="bond"><span class="hearts"></span><span class="bond-name"></span></div>
+        </div>
+        <div class="actions">
+          <button type="button" class="pill coral" data-act="pet">摸一摸</button>
+          <button type="button" class="pill teal" data-act="feed">喂一粒</button>
+        </div>
+      </section>
+
+      <section id="book" class="ui paper" hidden>
+        <button class="close" type="button" data-act="close" title="合上">×</button>
+        <header>
+          <div class="title">我的小海</div>
+          <div class="founded"></div>
+          <div class="day"><span class="day-num"></span><span class="day-unit">天</span></div>
+        </header>
+        <h3>居民</h3>
+        <ul class="residents"></ul>
+        <h3>你不在的时候</h3>
+        <div class="notes"></div>
+        <footer></footer>
+      </section>
+    </div>
+    <script src="../core/sea.js"></script>
+    <script src="../core/journal.js"></script>
+    <script src="reef-ui.js"></script>
+    <script src="reef.js"></script>
+  </body>
+</html>

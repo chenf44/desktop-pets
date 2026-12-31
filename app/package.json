@@ -1,8 +1,8 @@
 {
   "name": "desktop-pets",
   "productName": "DesktopPets",
-  "version": "0.1.0",
-  "description": "透明视频桌宠：猫、狗或任何你自己做的角色",
+  "version": "0.2.0",
+  "description": "桌面上的一片海：海洋生物在屏幕角落里游",
   "private": true,
   "license": "UNLICENSED",
   "main": "src/main.js",
@@ -19,7 +19,10 @@
     "appId": "io.github.chenf44.desktop-pets",
     "productName": "DesktopPets",
     "files": ["src/**/*", "package.json"],
-    "extraResources": [{ "from": "../pets", "to": "pets" }],
+    "extraResources": [
+      { "from": "../sea", "to": "sea" },
+      { "from": "../pets", "to": "pets" }
+    ],
     "directories": { "output": "dist" },
     "mac": {
       "target": "dir",
