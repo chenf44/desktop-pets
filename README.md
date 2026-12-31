@@ -84,19 +84,13 @@ sea/
 
 除了 `image` 都可以不写，用默认值。
 
-## 视频宠物（保留功能）
-
-改成一片海之前，这个应用是"透明视频桌宠"：宠物是一段段透明背景的小视频，可以点、拖、甩出去。这部分仍然保留，默认不显示，在海的右键菜单 →「陆地宠物」里打开。
-
-一种宠物 = `pets/` 下的一个文件夹，里面是 `pet.json` 和若干带透明通道的 WebM（VP9，16:9，文件名就是动画名，每段首尾帧是同一个站姿）。`pet.json` 的写法参考内置的占位宠物 `pets/tuanzi/pet.json`；自己的宠物也可以放进右键 →「打开我的宠物文件夹」。
-
 ## 开发
 
 ```sh
 cd app
 npm install
 npm start      # 本地运行
-npm test       # 海里的模拟、手帐文字、生物包读取，以及视频宠物的物理和动画调度
+npm test       # 海里的模拟、手帐文字、生物包读取
 ```
 
 重新生成内置素材（需要 `pip install bpy numpy pillow`）：
@@ -104,7 +98,6 @@ npm test       # 海里的模拟、手帐文字、生物包读取，以及视频
 ```sh
 python3 tools/make_sea_assets.py            # 四种生物的序列帧 + 礁石布景 + 海星
 python3 tools/make_sea_assets.py orca       # 只做某一项
-python3 tools/make_placeholder.py           # 占位视频宠物「团子」
 ```
 
 录一段预览（透明 PNG 序列，鼠标和投饵按脚本进行）：
@@ -125,11 +118,9 @@ cd app && npx electron ../tools/record_preview.js /tmp/preview 28
 | `app/src/reef.js` | 海域窗口、右键菜单、设置 |
 | `app/src/renderer/reef.*` | 画水、布景、海草、居民和气泡；上报鼠标 |
 | `app/src/renderer/reef-ui.js` | 纸质界面：居民卡片、手帐本 |
-| `app/src/main.js` | 装配、状态保存，以及视频宠物的窗口和拖拽 |
-| `app/src/core/physics.js`、`brain.js`、`petpack.js` | 视频宠物的物理、动画调度和宠物包 |
+| `app/src/main.js` | 装配、设置的读写 |
 | `sea/` | 内置海洋生物 |
-| `pets/` | 内置视频宠物 |
 | `tools/` | 生成素材、录预览的脚本 |
 | `install.sh` | 一键安装 / 更新 |
 
-设计参考见 [NOTICE.md](NOTICE.md)。
+素材来源见 [NOTICE.md](NOTICE.md)。

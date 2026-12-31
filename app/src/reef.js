@@ -48,7 +48,7 @@ class Reef {
   /**
    * @param species Map<id, species>：全部可用的生物
    * @param settings normalizeSettings 的结果；本对象会直接改它
-   * @param hooks { save(), userDir, extraMenu() } save 持久化设置；extraMenu 返回要并进右键菜单的额外项
+   * @param hooks { save(), userDir } save 持久化设置；userDir 是用户自己放海洋生物的文件夹
    */
   constructor(species, settings, hooks) {
     this.species = species;
@@ -192,7 +192,6 @@ class Reef {
         })),
       },
       { label: '打开我的海洋生物文件夹', click: () => shell.openPath(this.hooks.userDir) },
-      ...this.hooks.extraMenu(),
       { type: 'separator' },
       { label: '退出', click: () => app.quit() },
     );
